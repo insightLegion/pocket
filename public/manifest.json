@@ -1,0 +1,1 @@
+{"name":"Pocket","short_name":"Pocket","description":"Claude Code on your own box","id":"./","start_url":"./","scope":"./","display":"fullscreen","display_override":["fullscreen","standalone"],"background_color":"#262624","theme_color":"#262624","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}

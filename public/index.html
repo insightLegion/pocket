@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Pocket</title>
+<meta name="theme-color" content="#262624">
+<script src="theme.js"></script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pocket">
+<link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="drawer" aria-label="Chats">
+  <div class="dhead"><button id="fold" class="ic" aria-label="Hide the chat list" title="Hide the chat list (Ctrl+B)"><svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button><button id="home" aria-label="Pocket home"><b>Pocket</b></button><button id="new2" class="pri">New chat</button></div>
+  <input id="search" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off">
+  <button id="bell" class="row1"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/></svg><span>Notifications</span><small></small></button>
+  <button id="mon" class="row1"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>Server monitor</span></button>
+  <div id="list"></div>
+  <button id="gear" class="row1"><svg viewBox="0 0 24 24" class="solid"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg><span>Settings</span></button>
+</aside>
+<aside id="files" aria-label="Files"><div id="filesin"></div></aside>
+<div id="scrim"></div>
+<main>
+  <header>
+    <button id="menu" class="ic" aria-label="Chats"><svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg><i id="dot" hidden></i></button>
+    <button id="title"><b></b><small></small></button>
+    <span class="hr"><button id="term" class="ic" aria-label="Terminal" title="Terminal"><svg viewBox="0 0 24 24"><path d="M4 6l6 6-6 6M12 18h8"/></svg></button><button id="tree" class="ic" aria-label="Files"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button><button id="new" class="ic" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span>
+  </header>
+  <div id="net" role="status" hidden>Reconnecting…</div>
+  <div id="scroll"><div id="log"></div><div id="live"></div><div id="work" hidden><svg class="clawd"></svg><em>Working…</em><i></i></div><div id="queued" hidden></div></div>
+  <button id="down" class="ic" aria-label="Go to latest" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+  <footer>
+    <div id="cards"></div>
+    <button id="jobs" hidden><b></b><span></span><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    <button id="sug" hidden><small>Suggested</small><span></span></button>
+    <div id="box">
+      <div id="dock" hidden><div id="dockhead"></div><div id="dockin"></div></div>
+      <div id="cmds" hidden></div>
+      <div id="chips"></div><div id="pics"></div>
+      <textarea id="text" rows="1" placeholder="Message Claude Code" aria-label="Message"></textarea>
+      <div class="row">
+        <button id="add" class="ic" aria-label="Add photos or files"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="slash" class="ic" aria-label="Menu and commands"><svg viewBox="0 0 24 24"><path d="M15 5L9 19"/></svg></button>
+        <button id="mode" class="chip"></button>
+        <button id="model" class="chip"></button>
+        <button id="ctx" class="chip" aria-label="Context used" title="Context used" hidden></button>
+        <span class="sp"></span>
+        <button id="stop" class="go" aria-label="Stop" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>
+        <button id="send" class="go" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </div>
+    </div>
+    <input id="file" type="file" accept="image/*" multiple hidden><input id="any" type="file" multiple hidden>
+  </footer>
+</main>
+<dialog id="termd" aria-label="Terminal"><div class="th"><b>Terminal</b><button id="termtab" class="sec">Open in a tab</button><button id="termx" class="ic" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><iframe id="termf" title="Terminal"></iframe><p id="termno" hidden>The terminal page does not allow being shown inside Pocket. Use Open in a tab.</p></dialog>
+<dialog id="sheet"><div id="sheetin"></div></dialog>
+<dialog id="set" aria-label="Settings"><div id="setin"></div></dialog>
+<div id="toast" role="alert" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
