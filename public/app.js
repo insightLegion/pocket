@@ -673,13 +673,13 @@ T.onkeydown = e => { if (ghostText && ((e.key === 'Tab' && !e.shiftKey) || (e.ke
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover) and (pointer:fine)').matches) { e.preventDefault(); $('send').click() } }
 const put = t => { T.value = t; T.focus(); grow(); store.set('draft.' + (id || 'new'), t); drawCmds(); paint(); suggest() }
 function drawCmds() {
-  const m = T.value.match(/^\/([\w:.-]*)$/), box = $('cmds'); let kids = []
+  const m = slashWord(), box = $('cmds'); let kids = []
   if (m) {
     const f = m[1].toLowerCase(), names = c => [c.name, ...(c.aliases || [])].map(x => x.toLowerCase())
     const rank = c => { const ns = names(c); return ns.includes(f) ? 0 : ns.some(x => x.startsWith(f)) ? 1 : ns.some(x => x.split(/[:_-]/).some(w => w.startsWith(f))) ? 2 : ns.some(x => x.includes(f)) ? 3 : f.length > 2 && c.description.toLowerCase().includes(f) ? 4 : 9 }
     const hits = commands.map((c, i) => [rank(c), i, c]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 60)
-    kids = hits.map(([, , c]) => el('button', { className: 'row1', onclick: () => put(`/${c.name} `) }, `/${c.name} `, c.hint ? el('span', { className: 'arg', textContent: c.hint }) : null, el('small', { textContent: c.description })))
-    if (!kids.length) kids = [el('div', { className: 'hint', textContent: commands.length ? 'No matching command' : cmdErr || 'Loading commands…' })]
+    kids = hits.map(([, , c]) => el('button', { className: 'row1', onclick: () => takeCmd(c.name) }, `/${c.name} `, c.hint ? el('span', { className: 'arg', textContent: c.hint }) : null, el('small', { textContent: c.description })))
+    if (!kids.length && m.index === 0) kids = [el('div', { className: 'hint', textContent: commands.length ? 'No matching command' : cmdErr || 'Loading commands…' })]   // mid-message: stay quiet for paths
   } else if (atWord()) { drawAt(); return } else { const c = commands.find(c => T.value === `/${c.name} `); if (c?.hint) kids = [el('div', { className: 'hint', textContent: c.hint })] }
   if (panel === 'bar') { if (!kids.length) return; panel = null; menuDraw = null; $('dock').hidden = true; document.body.classList.remove('docked') }
   if (box.hidden && !kids.length) return
@@ -716,6 +716,9 @@ async function addPics(files) {
 function drawPics() { $('chips').replaceChildren(...files.map(f => { const b = el('button', { textContent: f.name + '  ×', onclick: () => { files = files.filter(x => x !== f); drawPics(); paint() } }); b.setAttribute('aria-label', 'Remove ' + f.name); return b })); $('pics').replaceChildren(...pics.map(p => { const b = el('button', { onclick: () => { pics = pics.filter(x => x !== p); drawPics(); paint() } }, el('img', { src: p.src, alt: '' })); b.setAttribute('aria-label', 'Remove photo'); return b })); foot() }
 
 // ---------- files in messages ----------
+// A command can start anywhere in the message: "/" at the start or after a space, up to the cursor.
+const slashWord = () => T.value.slice(0, T.selectionStart).match(/(?:^|[\s'"(])\/([\w:.-]*)$/)
+function takeCmd(name) { const end = T.selectionStart, start = end - slashWord()[1].length - 1; T.setRangeText(`/${name} `, start, end, 'end'); T.focus(); T.oninput() }
 const atWord = () => T.value.slice(0, T.selectionStart).match(/(?:^|\s)@([^\s"]*)$/)
 let atN = 0
 async function drawAt() {
@@ -910,7 +913,7 @@ async function tiles() {
   } finally { tilesOn = false }
 }
 useTile(); if (roomy.matches) tiles()
-// Terminal: the box's own terminal page (home.s1d.me/term/), in a popup that stays loaded, so the shell keeps its screen between openings.
+// Terminal: the box's own terminal page (/term/ on the same host), in a popup that stays loaded, so the shell keeps its screen between openings.
 const TERM = '/term/'
 $('term').onclick = () => {
   const f = $('termf')
@@ -1073,9 +1076,10 @@ function paint() {
 // iOS does not shrink the page for its keyboard; follow the visible area instead.
 const vv = window.visualViewport
 // The keyboard is open when the visible height drops well below the tallest seen at this width (rotation resets it).
-let tallest = 0, wide0 = 0
-const fit = () => { if (vv.scale > 1.01) return; if (vv.width !== wide0) { wide0 = vv.width; tallest = 0 } tallest = Math.max(tallest, vv.height); document.documentElement.classList.toggle('kb', vv.height < tallest - 150); document.documentElement.style.setProperty('--vh', vv.height + 'px'); scrollTo(0, 0); if (stick) bottom(); queueMicrotask(() => { foot(); suggest() }) }
-if (vv) vv.addEventListener('resize', fit)
+// Second check for phones where the height never drops while the page watches (full screen): a focused text field on a touch screen with much less height than the screen.
+let tallest = 0, wide0 = 0, touch = matchMedia('(pointer:coarse)')
+const fit = () => { if (vv.scale > 1.01) return; if (vv.width !== wide0) { wide0 = vv.width; tallest = 0 } tallest = Math.max(tallest, vv.height); document.documentElement.classList.toggle('kb', vv.height < tallest - 150 || (touch.matches && /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && vv.height < screen.height * 0.72)); document.documentElement.style.setProperty('--vh', vv.height + 'px'); scrollTo(0, 0); if (stick) bottom(); queueMicrotask(() => { foot(); suggest() }) }
+if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); for (const e of ['focusin', 'focusout']) document.addEventListener(e, () => setTimeout(fit, 350)) }   // the keyboard takes a moment to open
 
 $('log').addEventListener('click', e => { const a = e.target.closest('.md code'); if (a && !a.closest('pre') && /^[~.\w/-]*[\w-]+\.\w{1,8}(:\d+)?$/.test(a.textContent) && !getSelection().toString()) fileSheet(a.textContent.replace(/:\d+$/, ''), true) })
 window.pocketStarted = true
