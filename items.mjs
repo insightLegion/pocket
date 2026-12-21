@@ -54,3 +54,17 @@ export function rawItems(m) {
 
 // Tokens the last request sent, plus its reply: what the context holds now. Claude Code's own estimate misses parts of it.
 export const ctxUsed = u => u ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0) : 0
+
+// Tokens per local day from transcript lines. One reply is saved as several lines with the same message id: count it once.
+export function addTokens(text, seen, days) {
+  for (const l of text.split('\n')) {
+    if (!l.includes('"usage"')) continue
+    let m; try { m = JSON.parse(l) } catch { continue }
+    const u = m.type === 'assistant' && m.message?.usage, mid = m.message?.id
+    if (!u || !m.timestamp || (mid && seen.has(mid))) continue
+    if (mid) seen.add(mid)
+    const d = new Date(m.timestamp), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const x = days[day] ||= { fresh: 0, cached: 0 }
+    x.fresh += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); x.cached += u.cache_read_input_tokens || 0
+  }
+}

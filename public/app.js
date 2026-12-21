@@ -22,7 +22,7 @@ function connect() {
   if (ws && ws.readyState < 2) return
   const u = new URL('ws', location.href); u.protocol = u.protocol.replace('http', 'ws'); u.search = u.hash = ''
   const s = ws = new WebSocket(u)
-  s.onopen = () => { retry = 0; up = true; $('net').hidden = true; vis(); tx({ t: 'list' }); if (!id) probe(); if (id) tx({ t: 'open', id, limit: Math.max(150, loaded) }); paint(); loadPrompts() }
+  s.onopen = () => { retry = 0; up = true; $('net').hidden = true; vis(); tx({ t: 'list' }); if (!id) probe(); if (id) tx({ t: 'open', id, limit: Math.max(150, loaded) }); paint(); loadPrompts(); flushOutbox() }
   s.onmessage = e => { seen = Date.now(); const m = JSON.parse(e.data); on[m.t]?.(m) }
   s.onclose = () => {
     if (ws !== s) return
@@ -689,7 +689,14 @@ function drawCmds() {
 }
 $('slash').onclick = () => fromBar('menu', menu)
 $('sug').onclick = () => put(st.suggestion)
-function go(m) { if (pending) return; m.n = ++n; pending = { n, m }; if (!tx(m)) failSend('Not connected. Your message is still here.'); paint() }
+function go(m) { if (pending) return; m.n = ++n; pending = { n, m }; if (!tx(m)) m.t === 'send' ? queueSend(m) : failSend('Not connected. Your message is still here.'); paint() }
+// No connection: keep the message in this browser and send it when the connection is back.
+function queueSend(m) {
+  const q = store.get('outbox', []); store.set('outbox', [...q, m])
+  if (store.get('outbox', []).length !== q.length + 1) return failSend('Not connected, and the photos are too big to keep. Your message is still here.')
+  on.sent({ n: m.n }); toast('No connection. Pocket sends it when the connection is back.')
+}
+const flushOutbox = () => { const q = store.get('outbox', []); store.set('outbox', []); for (const m of q) tx(m); if (q.length) toast(`Sent ${q.length} waiting message${q.length > 1 ? 's' : ''}`) }
 $('send').onclick = () => {
   const text = [T.value.trim(), ...files.map(f => `@"${f.path}"`)].filter(Boolean).join('\n'); if (!text && !pics.length) return
   if (!$('cmds').hidden) flow(() => { $('cmds').hidden = true })
@@ -900,6 +907,7 @@ const limitPct = (u, name) => u?.limits?.find(l => l.name === name)?.percent
 function useTile() {
   const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models')
   $('use').lastElementChild.textContent = u ? (h == null && w == null ? 'No limits now' : [h != null ? `5 h ${Math.round(h)}%` : '', w != null ? `Week ${Math.round(w)}%` : ''].filter(Boolean).join('\n')) : '…'
+  const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${num(t.fresh)} tok`
   $('use').classList.toggle('hot', Math.max(h || 0, w || 0) >= 80)
 }
 async function tiles() {
@@ -909,6 +917,7 @@ async function tiles() {
       if (!document.hidden && up) {
         try { const s = await req('top'), m = 100 * s.mem.used / s.mem.total; $('mon').lastElementChild.textContent = `CPU ${Math.round(s.cpu)}%\nRAM ${Math.round(m)}%`; $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
         if (Date.now() - Math.max(usageTry, store.get('usage', null)?.at || 0) > 60e3) { usageTry = Date.now(); try { const u = await req('usage', { cwd }); store.set('usage', { at: Date.now(), limits: u.limits }) } catch {} }
+        if (Date.now() - (store.get('tokens', null)?.at || 0) > 60e3) try { store.set('tokens', { at: Date.now(), days: await req('tokens') }) } catch {}
         useTile(); bell()
       }
       await new Promise(r => setTimeout(r, 3000))
@@ -928,7 +937,9 @@ $('termtab').onclick = () => window.open(TERM, '_blank')
 document.body.dataset.files = filesPos()
 const compact = () => { T.value.trim() ? toast('Send or clear your message first') : go({ t: 'send', id, cwd, text: '/compact', mode, model, effort, fast, think, images: [] }) }
 const contextSheet = () => loadSheet('Context', 'context', { id, model: st.live ? undefined : st.last?.model }, c => { if (id && !st.live) store.set(maxKey(), c.max); const now = ctxNow() || { used: c.total, percent: c.percent }; return sheet('Context', el('p', { textContent: `${num(now.used)} of ${num(c.max)} tokens (${Math.round(now.percent)}%)` }), bar(now.percent), now.used !== c.total ? el('p', { className: 'hint', textContent: `Measured from the last request. The parts below are Claude Code's estimate (${num(c.total)} in all).` }) : null, ...c.parts.map(p => kv(p.name, num(p.tokens))), c.auto ? el('p', { className: 'hint', textContent: `Older messages are summarized automatically near ${num(c.auto)}.` }) : null, id ? btn('pri', 'Compact now', () => { close(); compact() }) : null, done()) })
-const usageSheet = () => loadSheet('Account and usage', 'usage', here(), u => sheet('Account and usage', ...(u.limits.length ? u.limits.flatMap(l => [kv(l.name, `${Math.round(l.percent)}%${l.resets ? ', resets ' + clock(l.resets) : ''}`), bar(l.percent)]) : [el('p', { textContent: 'No limits are in use right now.' })]), u.email ? kv('Account', u.email) : null, u.plan ? kv('Plan', u.plan) : null, u.lines ? kv('Lines changed in this run', `+${u.lines[0]} −${u.lines[1]}`) : null, kv('Claude Code', u.version || ''), kv('Folder', short(cwd)), id ? kv('Chat ID', id) : null, done()))
+const today = () => new Date().toLocaleDateString('sv')
+const tokenRows = () => { const d = store.get('tokens', null)?.days || [], top = Math.max(1, ...d.map(x => x.fresh)); return d.length ? [h3('Tokens, last 7 days'), ...d.slice().reverse().flatMap(x => [kv(x.day === today() ? 'Today' : x.day.slice(5), `${num(x.fresh)} new · ${num(x.cached)} from cache`), bar(100 * x.fresh / top)])] : [] }
+const usageSheet = () => loadSheet('Account and usage', 'usage', here(), u => sheet('Account and usage', ...tokenRows(), ...(u.limits.length ? u.limits.flatMap(l => [kv(l.name, `${Math.round(l.percent)}%${l.resets ? ', resets ' + clock(l.resets) : ''}`), bar(l.percent)]) : [el('p', { textContent: 'No limits are in use right now.' })]), u.email ? kv('Account', u.email) : null, u.plan ? kv('Plan', u.plan) : null, u.lines ? kv('Lines changed in this run', `+${u.lines[0]} −${u.lines[1]}`) : null, kv('Claude Code', u.version || ''), kv('Folder', short(cwd)), id ? kv('Chat ID', id) : null, done()))
 function mcpSheet() {
   const names = { connected: 'Connected', failed: 'Failed', 'needs-auth': 'Needs sign-in. Do this in a terminal with /mcp', pending: 'Still connecting', disabled: 'Off' }
   loadSheet('MCP servers', 'mcp', here(), function fill(s, draw) {

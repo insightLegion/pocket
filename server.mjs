@@ -200,6 +200,20 @@ function probe(cwd) {
 
 // ---------- notifications ----------
 const watching = id => [...clients].some(c => c.watch === id && c.visible)
+// Box health: a push when the disk passes 80% or memory 90%, at most once in 6 hours for each, again only after it drops.
+const health = { disk: 0, mem: 0 }
+setInterval(() => {
+  try {
+    const d = fs.statfsSync('/'), disk = 100 * (1 - d.bavail / d.blocks)
+    const m = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').filter(Boolean).map(l => [l.split(':')[0], parseInt(l.split(':')[1])]))
+    const mem = 100 * (1 - m.MemAvailable / m.MemTotal)
+    for (const [k, v, max, text] of [['disk', disk, 80, `Disk ${Math.round(disk)}% full. Move data to the bucket (mybucket put).`], ['mem', mem, 90, `Memory ${Math.round(mem)}% used. Processes are killed at the limit.`]]) {
+      if (v < max - 5) health[k] = 0
+      else if (v >= max && Date.now() - health[k] > 6 * 3600e3) { health[k] = Date.now(); push.notify([], { title: 'Server', body: text, tag: 'health-' + k }) }
+    }
+  } catch (e) { console.warn('health check', e.message) }
+}, 5 * 60e3).unref()
+
 async function notify(kinds, id, body, fallback) {
   if (!kinds.every(push.wants) || watching(id)) return
   const info = await getSessionInfo(id).catch(() => null)

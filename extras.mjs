@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { addTokens } from './items.mjs'
 import { query, getSessionInfo, getSessionMessages, getSubagentMessages, forkSession, archiveSession, unarchiveSession, deleteSession } from '@anthropic-ai/claude-agent-sdk'
 
 const HOME = os.homedir()
@@ -24,6 +25,7 @@ cleanUploads(); setInterval(cleanUploads, 864e5).unref()
 
 // ---------- small saved state: unread marks and bookmarks ----------
 const FILE = path.join(STATE, 'state.json')
+const tokenFiles = new Map(), tokenDays = {}
 export const saved = { unread: {}, marks: {} }
 try { Object.assign(saved, JSON.parse(fs.readFileSync(FILE, 'utf8'))) } catch (e) { if (e.code !== 'ENOENT') console.warn('state.json could not be read:', e.message) }
 export function save() { fs.mkdirSync(STATE, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(saved), { mode: 0o600 }); fs.renameSync(FILE + '.tmp', FILE) }
@@ -184,6 +186,26 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
         .filter(p => !p.cmd.startsWith('top -bn2 -d0.5')).slice(0, 40)
       return { cpu: cpus[0], cores: cpus.slice(1), load: fs.readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3), up: +fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0],
         mem: { total: mem.MemTotal, used: mem.MemTotal - mem.MemAvailable }, swap: { total: mem.SwapTotal, used: mem.SwapTotal - mem.SwapFree }, tasks: (frame[1] || '').replace(/^Tasks:\s*/, ''), procs }
+    },
+    // Tokens used per day over all chats, read from the transcripts. Only new bytes are read on each call.
+    async tokens() {
+      const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'), since = Date.now() - 8 * 864e5
+      for (const f of await fsp.readdir(root, { recursive: true }).catch(() => [])) {
+        if (!f.endsWith('.jsonl')) continue
+        const full = path.join(root, f); let st; try { st = await fsp.stat(full) } catch { continue }
+        const t = tokenFiles.get(full) || { pos: 0, seen: new Set() }
+        if (st.mtimeMs < since || st.size <= t.pos) continue
+        const fh = await fsp.open(full, 'r')
+        try {
+          for (let left = st.size - t.pos; left > 0;) {      // 16 MB at a time: transcripts reach hundreds of MB
+            const buf = Buffer.alloc(Math.min(left, 16 << 20)); await fh.read(buf, 0, buf.length, t.pos)
+            const end = buf.lastIndexOf(10) + 1; if (!end) break      // a line longer than 16 MB, or one still being written
+            addTokens(buf.subarray(0, end).toString('utf8'), t.seen, tokenDays); t.pos += end; left = st.size - t.pos
+          }
+        } finally { await fh.close() }
+        tokenFiles.set(full, t)
+      }
+      return Object.entries(tokenDays).sort().slice(-7).map(([day, x]) => ({ day, ...x }))
     },
     async usage(a) {
       return withQuery(a, async (q, live) => {

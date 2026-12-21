@@ -1,7 +1,7 @@
 // Run: npm test. One sample per transcript shape Claude Code writes; each broke the display at least once.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toItems, ctxUsed, picLinks } from './items.mjs'
+import { toItems, ctxUsed, picLinks, addTokens } from './items.mjs'
 
 const user = (content, extra = {}) => toItems({ type: 'user', uuid: 'u1', timestamp: '2026-12-21T17:44:22.664Z', message: { role: 'user', content }, ...extra })
 const img = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } }
@@ -56,4 +56,10 @@ test('a Playwright screenshot result counts its linked picture file', () => {
   assert.equal(toItems(m)[0].imgs, 1)
   assert.deepEqual(picLinks('- [Screenshot of element](/tmp/x.JPG)\n- [b](notes.md)'), ['/tmp/x.JPG'])
   assert.deepEqual(picLinks('grep output: ](./pocket-home.png)\n- [a](./b.png)'), [])   // only Playwright's own screenshot lines
+})
+
+test('tokens per day count each reply once', () => {
+  const l = JSON.stringify({ type: 'assistant', timestamp: '2026-12-22T10:00:00', message: { id: 'm1', usage: { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 } } })
+  const days = {}; addTokens(l + '\n' + l + '\n', new Set(), days)
+  assert.deepEqual(days, { '2026-12-22': { fresh: 15, cached: 100 } })
 })
