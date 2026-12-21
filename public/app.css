@@ -333,3 +333,4 @@ details>summary>b{flex-shrink:1;min-width:min-content}
 html:fullscreen header{position:absolute;top:0;left:0;right:0;z-index:4;background:color-mix(in srgb,var(--bg) 62%,transparent);-webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%)}html:fullscreen #scroll{padding-top:calc(var(--top) + 62px)}html:fullscreen .user{top:calc(var(--top) + 56px)}
 /* Keyboard open: no room kept for the gesture bar it covers, and a taller box for what you type. */
 html.kb footer{padding-bottom:6px}html.kb #text{min-height:4.4em}
+main>header:not(.chat) #find{display:none}

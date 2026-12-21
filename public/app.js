@@ -700,7 +700,7 @@ $('stop').onclick = () => tx({ t: 'stop', id })
 for (const b of ['send', 'stop']) $(b).onpointerdown = e => e.preventDefault()   // keeps the keyboard open, so the button stays under the finger
 // The other buttons in the box row: a tap that closes the keyboard first moves the row, and the tap misses. Close it after the tap.
 for (const b of document.querySelectorAll('#box button')) if (!['send', 'stop'].includes(b.id)) { b.addEventListener('pointerdown', e => { if (document.activeElement === T) e.preventDefault() }); if (b.id !== 'slash') b.addEventListener('click', () => T.blur()) }
-$('file').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; await addPics(fs) }
+$('file').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; picking = 0; if (!fs.length) return toast('The picker sent back no photo'); toast(`Adding ${fs.length} photo${fs.length > 1 ? 's' : ''}…`); await addPics(fs) }
 T.onpaste = e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); addAny(f) } }
 async function addPics(files) {
   for (const f of files.slice(0, 8 - pics.length)) {
@@ -710,7 +710,7 @@ async function addPics(files) {
       const k = Math.min(1, 1568 / Math.max(im.naturalWidth, im.naturalHeight)), cv = el('canvas', { width: Math.round(im.naturalWidth * k), height: Math.round(im.naturalHeight * k) }), x = cv.getContext('2d')
       x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0, cv.width, cv.height)
       const d = cv.toDataURL('image/jpeg', .85); pics.push({ type: 'image/jpeg', data: d.split(',')[1], src: d })
-    } catch { toast(`Could not read ${f.name}`) }
+    } catch (e) { toast(`Could not read ${f.name || 'the photo'}: ${e?.message || e}`) }
     URL.revokeObjectURL(url)
   }
   drawPics(); paint()
@@ -736,7 +736,7 @@ async function drawAt() {
 function mention() { close(); const p = T.selectionStart, pre = p && !/\s/.test(T.value[p - 1]) ? ' @' : '@'; T.setRangeText(pre, p, p, 'end'); T.focus(); T.oninput() }
 $('add').onclick = () => fromBar('add', addSheet)
 const addSheet = () => sheet('Add to your message', opt('Photos', 'From your camera or gallery', false, () => pickFile('file')), opt('Files', 'PDF, code, data. Up to 25 MB each', false, () => pickFile('any')), opt('A file on the box', 'Search the project folder', false, mention))
-$('any').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addAny(f) }
+$('any').onchange = e => { const f = [...e.target.files]; e.target.value = ''; picking = 0; addAny(f) }
 async function addAny(fs) {
   const im = fs.filter(f => /^image\/(png|jpeg|gif|webp|heic|avif)/.test(f.type)); if (im.length) await addPics(im)
   for (const f of fs.filter(f => !im.includes(f))) {
@@ -1101,7 +1101,12 @@ window.pocketStarted = true
 // Full screen (Settings, Layout): browsers allow it only from a tap, so after opening or leaving it, the next tap enters it again.
 // The phone's picker and a full-screen request in the same tap fight, and the picker loses: leave full screen first, come back on a later tap.
 let picking = 0
-function pickFile(input) { picking = Date.now(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); $(input).click() }
+function pickFile(input) {
+  picking = Date.now(); $(input).click()
+  // Shortcut: tells you when the picker returns nothing, until the cause on the phone is known.
+  const back = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', back); setTimeout(() => { if (picking && Date.now() - picking > 1500) { picking = 0; toast('No photo came back from the picker') } }, 1500) }
+  document.addEventListener('visibilitychange', back)
+}
 function goFull() { if (Date.now() - picking < 2000) return armFull(); if (store.get('full', false) && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}) }
 const armFull = () => { if (store.get('full', false) && !document.fullscreenElement) addEventListener('click', goFull, { once: true }) }
 document.addEventListener('fullscreenchange', armFull); armFull()
