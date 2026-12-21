@@ -924,7 +924,6 @@ async function tiles() {
     }
   } finally { tilesOn = false }
 }
-useTile(); if (roomy.matches) tiles()
 // Terminal: the box's own terminal page (/term/ on the same host), in a popup that stays loaded, so the shell keeps its screen between openings.
 const TERM = '/term/'
 $('term').onclick = () => {
@@ -1163,7 +1162,7 @@ $('ctx').onclick = contextSheet
 
 // Start last, so every function and value above is defined.
 if (vv) fit()
-hello(); paint(); foot(); bell()
+hello(); paint(); foot(); bell(); useTile(); if (roomy.matches) tiles()
 const h = location.hash.slice(1); if (h) openChat(h, false); else { T.value = store.get('draft.new', ''); grow(); paint() }
 connect()
 if (wide.matches && filesPos() !== 'popup' && store.get('filesOpen', false)) { const go = setInterval(() => { if (up) { clearInterval(go); openFiles() } }, 100) }
