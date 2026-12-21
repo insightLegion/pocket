@@ -11,7 +11,7 @@ import * as push from './push.mjs'
 import { serveFont } from './gfont.mjs'
 import { makeRpc, download, saved, save } from './extras.mjs'
 import { query, listSessions, getSessionInfo, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk'
-import { cut, slim, toItems, ctxUsed } from './items.mjs'
+import { cut, slim, toItems, ctxUsed, picLinks, asText } from './items.mjs'
 
 const PORT = Number(process.env.PORT || 8123)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -76,7 +76,7 @@ function picLine(id, u) {
       let start = 0
       for (let nl = buf.indexOf(10); nl !== -1; start = nl + 1, nl = buf.indexOf(10, start)) {
         const line = buf.subarray(start, nl)
-        if (line.includes('"type":"image"')) {
+        if (line.includes('"type":"image"') || /\]\([^()\s"]+\.(?:png|jpe?g|gif|webp)\)/i.test(line.toString('latin1'))) {
           // a message sent while Claude was working is saved as an attachment, known to the page by its source_uuid
           const t = line.toString('latin1')
           for (const m of [/"uuid":"([0-9a-f-]{36})"/.exec(t), /"source_uuid":"([0-9a-f-]{36})"/.exec(t)]) if (m && !x.at.has(m[1])) x.at.set(m[1], [x.pos + start, nl - start])
@@ -96,13 +96,16 @@ function image(req, res) {
   if (!UUID.test(id || '') || !UUID.test(u || '') || !/^\d{1,2}$/.test(n || '') || (tool && !/^[\w-]{1,100}$/.test(tool))) return void res.writeHead(400).end()
   let pics = !tool && lives.get(id)?.pics?.get(u)                         // a message Claude has not picked up yet
   if (!pics) {
-    let c; try { const l = picLine(id, u); c = l?.message?.content ?? l?.attachment?.prompt } catch { c = null }
+    let c, l; try { l = picLine(id, u); c = l?.message?.content ?? l?.attachment?.prompt } catch { c = null }
     if (tool) c = Array.isArray(c) && c.find(b => b.type === 'tool_result' && b.tool_use_id === tool)?.content
     pics = Array.isArray(c) ? c.filter(b => b.type === 'image' && b.source?.type === 'base64').map(b => ({ type: b.source.media_type, data: b.source.data })) : []
+    // Linked picture files (Playwright screenshots), read from the chat's folder; the path comes from the transcript, never the URL.
+    if (tool && l?.cwd) for (const f of picLinks(asText(c))) pics.push({ type: 'image/' + f.split('.').pop().toLowerCase().replace('jpg', 'jpeg'), file: path.resolve(l.cwd, f) })
   }
   const p = pics[+n]; if (!p || !PIC.test(p.type)) return void res.writeHead(404).end()
+  let body; try { body = p.file ? fs.readFileSync(p.file) : Buffer.from(p.data, 'base64') } catch { return void res.writeHead(404).end() }
   res.writeHead(200, { 'content-type': p.type, 'cache-control': 'private, max-age=31536000, immutable', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' })
-  res.end(Buffer.from(p.data, 'base64'))
+  res.end(body)
 }
 
 // ---------- transcript -> small display items ----------

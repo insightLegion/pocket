@@ -1,7 +1,7 @@
 // Run: npm test. One sample per transcript shape Claude Code writes; each broke the display at least once.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toItems, ctxUsed } from './items.mjs'
+import { toItems, ctxUsed, picLinks } from './items.mjs'
 
 const user = (content, extra = {}) => toItems({ type: 'user', uuid: 'u1', timestamp: '2026-12-21T17:44:22.664Z', message: { role: 'user', content }, ...extra })
 const img = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } }
@@ -49,4 +49,10 @@ test('a reply gives its text and tool steps; a subagent step is left out', () =>
 test('context in use is every input token of the last request plus its reply', () => {
   assert.equal(ctxUsed({ input_tokens: 2, cache_creation_input_tokens: 888, cache_read_input_tokens: 101733, output_tokens: 281 }), 102904)
   assert.equal(ctxUsed(undefined), 0)
+})
+
+test('a Playwright screenshot result counts its linked picture file', () => {
+  const m = { type: 'user', uuid: 'u1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: '### Result\n- [Screenshot of viewport](./pocket-home.png)\n### Ran Playwright code' }] }] } }
+  assert.equal(toItems(m)[0].imgs, 1)
+  assert.deepEqual(picLinks('see [a](/tmp/x.JPG) and [b](notes.md)'), ['/tmp/x.JPG'])
 })

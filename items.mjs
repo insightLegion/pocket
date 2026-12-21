@@ -2,6 +2,8 @@
 export const cut = (s, n) => s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s
 export const slim = (v, n = 6000) => typeof v === 'string' ? cut(v, n) : Array.isArray(v) ? v.slice(0, 60).map(x => slim(x, n))
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, slim(x, n)])) : v
+// Picture files a tool names in its result, e.g. Playwright's "[Screenshot of viewport](./shot.png)": the picture itself is not in the transcript.
+export const picLinks = t => [...(t || '').matchAll(/\]\(([^()\s]+\.(?:png|jpe?g|gif|webp))\)/gi)].map(x => x[1])
 export const asText = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n') : ''
 
 export function userText(t) {
@@ -35,7 +37,7 @@ export function rawItems(m) {
   } else if (m.type === 'user') {
     let images = 0, user = null
     for (const b of blocks) {
-      if (b.type === 'tool_result') out.push({ k: 'result', id: b.tool_use_id, err: !!b.is_error, text: cut(asText(b.content), 6000), imgs: Array.isArray(b.content) && b.content.filter(x => x.type === 'image').length || undefined, agent: asText(b.content).match(/\bagentId: ([\w-]+)/)?.[1] })
+      if (b.type === 'tool_result') out.push({ k: 'result', id: b.tool_use_id, err: !!b.is_error, text: cut(asText(b.content), 6000), imgs: (Array.isArray(b.content) ? b.content.filter(x => x.type === 'image').length : 0) + picLinks(asText(b.content)).length || undefined, agent: asText(b.content).match(/\bagentId: ([\w-]+)/)?.[1] })
       else if (b.type === 'image') images++
       else if (b.type === 'text' && m.isCompactSummary) out.push({ k: 'note', text: 'Earlier messages were summarized' })
       else if (b.type === 'text' && !m.isSynthetic) {
