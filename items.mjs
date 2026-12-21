@@ -1,0 +1,54 @@
+// Claude Code transcript lines -> the small display items the page draws. No side effects, so tests can load it.
+export const cut = (s, n) => s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s
+export const slim = (v, n = 6000) => typeof v === 'string' ? cut(v, n) : Array.isArray(v) ? v.slice(0, 60).map(x => slim(x, n))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, slim(x, n)])) : v
+export const asText = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n') : ''
+
+export function userText(t) {
+  const cmd = t.match(/<command-name>\s*(.*?)\s*<\/command-name>/s)
+  if (cmd) return { k: 'user', text: (cmd[1] + ' ' + (t.match(/<command-args>(.*?)<\/command-args>/s)?.[1] || '')).trim() }
+  const out = t.match(/^\s*<local-command-std(?:out|err)>(.*?)<\/local-command-std/s)
+  if (out) return out[1].trim() ? { k: 'note', text: cut(out[1].replace(/\x1b\[[0-9;]*m/g, '').trim(), 4000) } : null
+  if (/^\s*<task-notification>/.test(t)) return { k: 'note', text: t.match(/<summary>(.*?)<\/summary>/s)?.[1] || 'Background task update' }
+  if (/^\s*<local-command-caveat>/.test(t)) return null
+  // A subagent's report or another session's message, handed to the chat by Claude Code: not something the user typed.
+  const peer = t.match(/^\s*(?:<system-reminder\b[^>]*>\s*)?(?:Another Claude session sent a message[^\n]*\n)?<(agent-message|cross-session-message)\b([^>]*)>([\s\S]*?)(?:<\/\1>|$)/)
+  if (peer) return { k: 'think', label: peer[1] === 'agent-message' ? 'Agent report' : 'Message from ' + (peer[2].match(/from-name="([^"]*)"/)?.[1] || 'another session'), text: cut(peer[3].split(/The report follows:\n/).pop().replace(/^ {2}/gm, '').trim(), 12000) }
+  t = t.replace(/<(system-reminder|ide_opened_file|ide_selection|ide_diagnostics)\b[^>]*>.*?<\/\1>/gs, '').trim()
+  if (!t) return null
+  if (/^\[Request interrupted/.test(t)) return { k: 'note', text: 'Stopped' }
+  return { k: 'user', text: t }
+}
+
+export const toItems = m => { const at = m.timestamp ? Date.parse(m.timestamp) : Date.now(); return rawItems(m).map(i => ({ ...i, u: m.uuid, at, mid: i.k === 'user' && m.isQueuedCommand || undefined })) }
+export function rawItems(m) {
+  if (m.parent_tool_use_id) return []            // a subagent's own steps stay inside its tool card
+  const c = m.message?.content
+  const blocks = typeof c === 'string' ? [{ type: 'text', text: c }] : c || []
+  const out = []
+  if (m.type === 'assistant') {
+    for (const b of blocks) {
+      if (b.type === 'text' && b.text.trim()) out.push({ k: 'text', text: b.text })
+      else if (b.type === 'thinking' && b.thinking?.trim()) out.push({ k: 'think', text: cut(b.thinking, 12000) })
+      else if (b.type === 'tool_use') out.push({ k: 'tool', id: b.id, name: b.name, input: slim(b.input) })
+    }
+  } else if (m.type === 'user') {
+    let images = 0, user = null
+    for (const b of blocks) {
+      if (b.type === 'tool_result') out.push({ k: 'result', id: b.tool_use_id, err: !!b.is_error, text: cut(asText(b.content), 6000), imgs: Array.isArray(b.content) && b.content.filter(x => x.type === 'image').length || undefined, agent: asText(b.content).match(/\bagentId: ([\w-]+)/)?.[1] })
+      else if (b.type === 'image') images++
+      else if (b.type === 'text' && m.isCompactSummary) out.push({ k: 'note', text: 'Earlier messages were summarized' })
+      else if (b.type === 'text' && !m.isSynthetic) {
+        const u = userText(b.text)
+        if (u?.k === 'user' && m.isMeta) continue      // injected by Claude Code (skill text, reminders), never typed by the user
+        if (u?.k === 'user' && user) user.text += '\n\n' + u.text
+        else if (u) { out.push(u); if (u.k === 'user') user = u }
+      }
+    }
+    if (images && !m.isSynthetic) { if (user) user.images = images; else if (!out.length) out.push({ k: 'user', text: '', images }) }
+  }
+  return out
+}
+
+// Tokens the last request sent, plus its reply: what the context holds now. Claude Code's own estimate misses parts of it.
+export const ctxUsed = u => u ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0) : 0

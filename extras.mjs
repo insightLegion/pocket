@@ -13,6 +13,15 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const run = (cmd, args, opts) => new Promise(r => execFile(cmd, args, { maxBuffer: 64 << 20, timeout: 20e3, ...opts }, (e, out) => r({ code: e ? e.code ?? 1 : 0, out: out || '' })))
 async function replaceFile(file, text) { const t = `${file}.${randomUUID().slice(0, 8)}.tmp`; await fsp.writeFile(t, text, { mode: (await fsp.stat(file).catch(() => null))?.mode ?? 0o600 }); await fsp.rename(t, file) }
 
+// Files attached from the phone are copies Claude reads in the turn they are sent: remove them after 7 days, checked daily.
+export async function cleanUploads(dir = path.join(STATE, 'uploads'), days = 7) {
+  for (const d of await fsp.readdir(dir).catch(() => [])) {
+    const p = path.join(dir, d), st = await fsp.stat(p).catch(() => null)
+    if (st && Date.now() - st.mtimeMs > days * 864e5) await fsp.rm(p, { recursive: true, force: true }).catch(() => {})
+  }
+}
+cleanUploads(); setInterval(cleanUploads, 864e5).unref()
+
 // ---------- small saved state: unread marks and bookmarks ----------
 const FILE = path.join(STATE, 'state.json')
 export const saved = { unread: {}, marks: {} }
@@ -47,10 +56,10 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
   const cwdOf = async id => lives.get(id)?.cwd || (await getSessionInfo(id))?.cwd || HOME
 
   // Use the running chat, or a short-lived Claude Code that reads the chat and saves nothing.
-  async function withQuery({ id, cwd }, fn) {
+  async function withQuery({ id, cwd, model }, fn) {
     const l = id && lives.get(id); if (l) return fn(l.q, true)
     let end
-    const q = query({ prompt: (async function* () { await new Promise(r => { end = r }) })(), options: { ...COMMON, cwd: id ? await cwdOf(need(id)) : checkDir(cwd), env: cleanEnv(), persistSession: false, enableFileCheckpointing: true, ...(id ? { resume: id } : {}) } })
+    const q = query({ prompt: (async function* () { await new Promise(r => { end = r }) })(), options: { ...COMMON, cwd: id ? await cwdOf(need(id)) : checkDir(cwd), env: cleanEnv(), persistSession: false, enableFileCheckpointing: true, ...(id ? { resume: id } : {}), ...(typeof model === 'string' && model ? { model } : {}) } })   // the chat's own model sets the window size
     ;(async () => { try { for await (const _ of q); } catch {} })()
     let timer
     try { return await Promise.race([fn(q, false), new Promise((_, no) => { timer = setTimeout(() => no(new Error('Claude Code did not answer')), 40e3) })]) }

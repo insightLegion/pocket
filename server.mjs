@@ -11,6 +11,7 @@ import * as push from './push.mjs'
 import { serveFont } from './gfont.mjs'
 import { makeRpc, download, saved, save } from './extras.mjs'
 import { query, listSessions, getSessionInfo, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk'
+import { cut, slim, toItems, ctxUsed } from './items.mjs'
 
 const PORT = Number(process.env.PORT || 8123)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -102,56 +103,6 @@ function image(req, res) {
 }
 
 // ---------- transcript -> small display items ----------
-const cut = (s, n) => s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s
-const slim = (v, n = 6000) => typeof v === 'string' ? cut(v, n) : Array.isArray(v) ? v.slice(0, 60).map(x => slim(x, n))
-  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, slim(x, n)])) : v
-const asText = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n') : ''
-
-function userText(t) {
-  const cmd = t.match(/<command-name>\s*(.*?)\s*<\/command-name>/s)
-  if (cmd) return { k: 'user', text: (cmd[1] + ' ' + (t.match(/<command-args>(.*?)<\/command-args>/s)?.[1] || '')).trim() }
-  const out = t.match(/^\s*<local-command-std(?:out|err)>(.*?)<\/local-command-std/s)
-  if (out) return out[1].trim() ? { k: 'note', text: cut(out[1].replace(/\x1b\[[0-9;]*m/g, '').trim(), 4000) } : null
-  if (/^\s*<task-notification>/.test(t)) return { k: 'note', text: t.match(/<summary>(.*?)<\/summary>/s)?.[1] || 'Background task update' }
-  if (/^\s*<local-command-caveat>/.test(t)) return null
-  // A subagent's report or another session's message, handed to the chat by Claude Code: not something the user typed.
-  const peer = t.match(/^\s*(?:<system-reminder\b[^>]*>\s*)?(?:Another Claude session sent a message[^\n]*\n)?<(agent-message|cross-session-message)\b([^>]*)>([\s\S]*?)(?:<\/\1>|$)/)
-  if (peer) return { k: 'think', label: peer[1] === 'agent-message' ? 'Agent report' : 'Message from ' + (peer[2].match(/from-name="([^"]*)"/)?.[1] || 'another session'), text: cut(peer[3].split(/The report follows:\n/).pop().replace(/^ {2}/gm, '').trim(), 12000) }
-  t = t.replace(/<(system-reminder|ide_opened_file|ide_selection|ide_diagnostics)\b[^>]*>.*?<\/\1>/gs, '').trim()
-  if (!t) return null
-  if (/^\[Request interrupted/.test(t)) return { k: 'note', text: 'Stopped' }
-  return { k: 'user', text: t }
-}
-
-const toItems = m => { const at = m.timestamp ? Date.parse(m.timestamp) : Date.now(); return rawItems(m).map(i => ({ ...i, u: m.uuid, at, mid: i.k === 'user' && m.isQueuedCommand || undefined })) }
-function rawItems(m) {
-  if (m.parent_tool_use_id) return []            // a subagent's own steps stay inside its tool card
-  const c = m.message?.content
-  const blocks = typeof c === 'string' ? [{ type: 'text', text: c }] : c || []
-  const out = []
-  if (m.type === 'assistant') {
-    for (const b of blocks) {
-      if (b.type === 'text' && b.text.trim()) out.push({ k: 'text', text: b.text })
-      else if (b.type === 'thinking' && b.thinking?.trim()) out.push({ k: 'think', text: cut(b.thinking, 12000) })
-      else if (b.type === 'tool_use') out.push({ k: 'tool', id: b.id, name: b.name, input: slim(b.input) })
-    }
-  } else if (m.type === 'user') {
-    let images = 0, user = null
-    for (const b of blocks) {
-      if (b.type === 'tool_result') out.push({ k: 'result', id: b.tool_use_id, err: !!b.is_error, text: cut(asText(b.content), 6000), imgs: Array.isArray(b.content) && b.content.filter(x => x.type === 'image').length || undefined, agent: asText(b.content).match(/\bagentId: ([\w-]+)/)?.[1] })
-      else if (b.type === 'image') images++
-      else if (b.type === 'text' && m.isCompactSummary) out.push({ k: 'note', text: 'Earlier messages were summarized' })
-      else if (b.type === 'text' && !m.isSynthetic) {
-        const u = userText(b.text)
-        if (u?.k === 'user' && m.isMeta) continue      // injected by Claude Code (skill text, reminders), never typed by the user
-        if (u?.k === 'user' && user) user.text += '\n\n' + u.text
-        else if (u) { out.push(u); if (u.k === 'user') user = u }
-      }
-    }
-    if (images && !m.isSynthetic) { if (user) user.images = images; else if (!out.length) out.push({ k: 'user', text: '', images }) }
-  }
-  return out
-}
 const history = async id => (await getSessionMessages(id)).flatMap(toItems)
 
 // ---------- sessions open in another program (VS Code, a terminal) ----------
@@ -191,7 +142,7 @@ function transcript(id) {
 }
 // Read the end of the transcript: the last model and effort, and prompts typed in VS Code that Claude has not picked up yet.
 function tail(id) {
-  const out = { queued: 0, model: '', effort: '', at: 0 }
+  const out = { queued: 0, model: '', effort: '', at: 0, used: 0 }
   try {
     const f = transcript(id); if (!f) return out
     const fd = fs.openSync(f, 'r'); let text
@@ -204,7 +155,7 @@ function tail(id) {
         if (m.operation === 'enqueue') q.push({ u: m.commandUuid, c: m.content })
         else if (m.operation === 'popAll') q = []
         else { const i = q.findIndex(x => m.commandUuid && x.u === m.commandUuid); q.splice(Math.max(i, 0), 1) }
-      } else if (m.type === 'assistant' && !m.isSidechain && m.message?.model && m.message.model !== '<synthetic>') { out.model = m.requestedModel || m.message.model; out.effort = EFFORTS.includes(m.effort) ? m.effort : ''; out.at = Date.parse(m.timestamp) || 0 }
+      } else if (m.type === 'assistant' && !m.isSidechain && m.message?.model && m.message.model !== '<synthetic>') { out.model = m.requestedModel || m.message.model; out.effort = EFFORTS.includes(m.effort) ? m.effort : ''; out.at = Date.parse(m.timestamp) || 0; out.used = ctxUsed(m.message.usage) || out.used }
     }
     out.queued = q.filter(x => !/^\s*<task-notification/.test(typeof x.c === 'string' ? x.c : '')).length
   } catch {}
@@ -283,7 +234,7 @@ function diskJobs(id, running) {
 
 class Live {
   constructor({ id, cwd, mode, model, effort, fast, think, items = [], resume, fork }) {
-    this.effort = effort || ''; this.think = think !== false; this.taskList = []; this.jobs = new Map(); this.keepUntil = 0; this.crons = 0; this.percent = null; this.fast = !!fast; this.fastState = null; this.suggestion = ''
+    this.effort = effort || ''; this.think = think !== false; this.taskList = []; this.jobs = new Map(); this.keepUntil = 0; this.crons = 0; this.percent = null; this.used = resume ? tail(resume).used : 0; this.max = 0; this.fast = !!fast; this.fastState = null; this.suggestion = ''
     this.id = id; this.cwd = cwd; this.mode = mode; this.model = model || ''
     this.items = items; this.partial = null; this.busy = false; this.tasks = 0
     this.asks = new Map(); this.inbox = []; this.wake = null; this.closed = false; this.touched = Date.now(); this.commands = []
@@ -345,7 +296,8 @@ class Live {
   get needed() { return this.busy || this.tasks > 0 || this.running > 0 || this.asks.size > 0 || this.inbox.length > 0 || this.crons > 0 || Date.now() < this.keepUntil }
   emit(m) { for (const c of clients) if (c.watch === this.id) c.tx({ ...m, id: this.id }) }
   add(items) { if (items.length) { this.items.push(...items); this.emit({ t: 'items', items }) } }
-  state() { return { busy: this.busy, mode: this.mode, model: this.model, effort: this.effort, fast: this.fast, think: this.think, percent: this.percent, fastState: this.fastState, suggestion: this.suggestion, tasks: this.tasks, live: !this.closed } }
+  state() { return { busy: this.busy, mode: this.mode, model: this.model, effort: this.effort, fast: this.fast, think: this.think, percent: this.percent, used: this.used, max: this.max, fastState: this.fastState, suggestion: this.suggestion, tasks: this.tasks, live: !this.closed } }
+  readContext() { this.q.getContextUsage().then(c => { this.percent = c.percentage; this.max = c.maxTokens; this.emit({ t: 'state', ...this.state() }) }).catch(() => {}) }
   setBusy(b) { this.busy = b; this.touched = Date.now(); this.emit({ t: 'state', ...this.state() }); pushList() }
 
   send(text, images) {
@@ -398,7 +350,7 @@ class Live {
           }
         } else if (m.type === 'assistant' || m.type === 'user') {
           if (m.isReplay) continue
-          if (m.type === 'assistant' && !m.parent_tool_use_id) this.partial = null
+          if (m.type === 'assistant' && !m.parent_tool_use_id) { this.partial = null; const n = ctxUsed(m.message?.usage); if (n && n !== this.used) { this.used = n; if (!this.max) this.readContext(); this.emit({ t: 'state', ...this.state() }) } }
           if (m.type === 'assistant') this.planned(m)
           this.add(toItems(m))
         } else if (m.type === 'result') {
@@ -408,7 +360,7 @@ class Live {
           this.stopping = false
           this.setBusy(this.inbox.length > 0)
           if (!watching(this.id)) { saved.unread[this.id] = 1; save() }
-          this.q.getContextUsage().then(c => { this.percent = c.percentage; this.emit({ t: 'state', ...this.state() }) }).catch(() => {})
+          this.readContext()
           if (!quiet) notify(['done'], this.id, m.is_error ? 'Stopped with an error' : last?.k === 'text' ? last.text.replace(/[#*`_>|]/g, '').replace(/\s+/g, ' ').trim() : 'Finished', this.firstText()).catch(() => {})
         } else if (m.type === 'rate_limit_event') {
           const r = m.rate_limit_info, key = r.status + r.rateLimitType
@@ -482,7 +434,19 @@ async function snapshot(c, id, limit = 150) {
   c.limit = limit
   c.tx({ t: 'open', id, cwd: l?.cwd || info?.cwd, items: items.slice(-limit), more: Math.max(0, items.length - limit), partial: l?.partial || null,
     asks: l ? [...l.asks.values()].map(a => a.ask) : [], commands: l?.commands || [], where: o?.where, jobs: l ? l.jobList() : diskJobs(id, !!o),
-    state: l ? l.state() : { busy: !!o?.busy, live: false, queued: o?.busy ? end.queued : 0, last: { model: end.model, effort: end.effort, at: end.at } } })
+    state: l ? l.state() : outside(o, end) })
+  c.sent = l ? null : { n: items.length, last: items.at(-1), where: o?.where }
+}
+const outside = (o, end) => ({ busy: !!o?.busy, live: false, used: end.used, queued: o?.busy ? end.queued : 0, last: { model: end.model, effort: end.effort, at: end.at } })
+// A chat open in VS Code grew: send only its new steps and its state, so the phone keeps what is open and on screen.
+// A rewind, a summary or VS Code closing the chat changes the earlier steps: then everything goes again.
+async function follow(c, id) {
+  const items = await history(id), o = openElsewhere().get(id), s = c.sent
+  if (c.watch !== id) return
+  if (!s || items.length < s.n || o?.where !== s.where || JSON.stringify(items[s.n - 1]) !== JSON.stringify(s.last)) return snapshot(c, id, c.limit)
+  if (items.length > s.n) c.tx({ t: 'items', id, items: items.slice(s.n) })
+  c.tx({ t: 'state', id, ...outside(o, tail(id)) })
+  c.sent = { n: items.length, last: items.at(-1), where: o?.where }
 }
 
 function checkDir(p) {
@@ -582,7 +546,7 @@ setInterval(async () => {
       for (const c of targets) {
         const id = c.watch, info = await getSessionInfo(id)
         const stamp = `${info?.lastModified}:${info?.fileSize}:${other.get(id)?.busy}:${other.get(id)?.where}`
-        if (c.stamp && c.stamp !== stamp) await snapshot(c, id, c.limit)
+        if (c.stamp && c.stamp !== stamp) await follow(c, id)
         c.stamp = stamp
         const jobs = diskJobs(id, other.has(id)), js = JSON.stringify(jobs.map(j => [j.id, j.status]))
         if (c.jobs !== js) { c.jobs = js; c.tx({ t: 'jobs', id, jobs }) }

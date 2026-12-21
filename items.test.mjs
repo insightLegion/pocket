@@ -1,0 +1,52 @@
+// Run: npm test. One sample per transcript shape Claude Code writes; each broke the display at least once.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { toItems, ctxUsed } from './items.mjs'
+
+const user = (content, extra = {}) => toItems({ type: 'user', uuid: 'u1', timestamp: '2026-12-21T17:44:22.664Z', message: { role: 'user', content }, ...extra })
+const img = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } }
+
+test('a typed message is a user bubble with its time', () => {
+  const [i] = user('Fix the layout')
+  assert.deepEqual([i.k, i.text, i.u, i.at], ['user', 'Fix the layout', 'u1', Date.parse('2026-12-21T17:44:22.664Z')])
+})
+
+test('a message sent while Claude works is marked mid-turn and keeps its photo', () => {
+  const [i] = user([img, { type: 'text', text: 'Also the timer' }], { isQueuedCommand: true })
+  assert.deepEqual([i.k, i.text, i.images, i.mid], ['user', 'Also the timer', 1, true])
+})
+
+test('an agent report folds instead of showing as the user', () => {
+  const [i] = user('<agent-message from="worker">The report follows:\n  All done</agent-message>')
+  assert.deepEqual([i.k, i.label, i.text], ['think', 'Agent report', 'All done'])
+})
+
+test('a message from another session folds with its sender', () => {
+  const [i] = user('<system-reminder id="x">\nAnother Claude session sent a message:\n<cross-session-message from-name="vs">hi</cross-session-message></system-reminder>')
+  assert.deepEqual([i.k, i.label, i.text], ['think', 'Message from vs', 'hi'])
+})
+
+test('text Claude Code injects (isMeta) and reminders are hidden', () => {
+  assert.deepEqual(user('Skill text', { isMeta: true }), [])
+  assert.equal(user('<system-reminder>secret</system-reminder> hello')[0].text, 'hello')
+})
+
+test('a slash command shows as typed', () => {
+  assert.equal(user('<command-name>/ponytail-audit</command-name><command-args>the repo</command-args>')[0].text, '/ponytail-audit the repo')
+})
+
+test('a tool result counts its screenshots', () => {
+  const [i] = user([{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'ok' }, img] }])
+  assert.deepEqual([i.k, i.id, i.imgs, i.text], ['result', 't1', 1, 'ok\n[image]'])
+})
+
+test('a reply gives its text and tool steps; a subagent step is left out', () => {
+  const m = { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Checking' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }] } }
+  assert.deepEqual(toItems(m).map(i => i.k), ['text', 'tool'])
+  assert.deepEqual(toItems({ ...m, parent_tool_use_id: 't0' }), [])
+})
+
+test('context in use is every input token of the last request plus its reply', () => {
+  assert.equal(ctxUsed({ input_tokens: 2, cache_creation_input_tokens: 888, cache_read_input_tokens: 101733, output_tokens: 281 }), 102904)
+  assert.equal(ctxUsed(undefined), 0)
+})

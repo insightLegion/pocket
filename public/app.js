@@ -307,10 +307,10 @@ function drawList() {
   box.scrollTop = top; $('dot').hidden = !list.some(s => (s.asks || s.unread) && s.id !== id)
 }
 let findT; $('search').oninput = () => { inText = null; drawList(); clearTimeout(findT); const q = $('search').value.trim(); if (q.length > 2) findT = setTimeout(async () => { try { const r = await req('search', { q }); if ($('search').value.trim() === q) { inText = new Set(r); drawList() } } catch {} }, 350) }
-const side = o => { document.body.classList.toggle('side', o); if (o) { tx({ t: 'list' }); document.activeElement?.blur() } }
+const side = o => { document.body.classList.toggle('side', o); if (o) { tx({ t: 'list' }); document.activeElement?.blur(); tiles() } }
 // On a laptop the chat list can be folded away. The choice is kept in this browser.
 const roomy = matchMedia('(min-width:1000px)')
-function fold(o, focus = true) { store.set('slim', o); document.documentElement.classList.toggle('slim', o); if (o) document.body.classList.remove('side'); else tx({ t: 'list' }); if (focus) $(o ? 'menu' : 'fold').focus({ preventScroll: true }) }
+function fold(o, focus = true) { store.set('slim', o); document.documentElement.classList.toggle('slim', o); if (o) document.body.classList.remove('side'); else { tx({ t: 'list' }); tiles() }; if (focus) $(o ? 'menu' : 'fold').focus({ preventScroll: true }) }
 $('fold').onclick = () => fold(true)
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && roomy.matches && !document.querySelector('dialog[open]')) { e.preventDefault(); fold(!store.get('slim', false), false) } })
 $('menu').onclick = () => roomy.matches ? fold(false) : side(true); $('scrim').onclick = () => { side(false); if (!wide.matches) showFiles(false) }
@@ -887,6 +887,29 @@ async function monSheet() {
   }
 }
 $('mon').onclick = () => { side(false); monSheet() }
+$('use').onclick = () => { side(false); usageSheet() }
+// The drawer's tiles: server load every 3 s and plan usage every minute, while the drawer is on screen.
+let tilesOn = false, usageTry = 0
+const limitPct = (u, name) => u?.limits?.find(l => l.name === name)?.percent
+function useTile() {
+  const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models')
+  $('use').lastElementChild.textContent = u ? (h == null && w == null ? 'No limits now' : [h != null ? `5 h ${Math.round(h)}%` : '', w != null ? `Week ${Math.round(w)}%` : ''].filter(Boolean).join('\n')) : '…'
+  $('use').classList.toggle('hot', Math.max(h || 0, w || 0) >= 80)
+}
+async function tiles() {
+  if (tilesOn) return; tilesOn = true
+  try {
+    while (document.body.classList.contains('side') || (roomy.matches && !document.documentElement.classList.contains('slim'))) {   // the drawer is on screen
+      if (!document.hidden && up) {
+        try { const s = await req('top'), m = 100 * s.mem.used / s.mem.total; $('mon').lastElementChild.textContent = `CPU ${Math.round(s.cpu)}%\nRAM ${Math.round(m)}%`; $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
+        if (Date.now() - Math.max(usageTry, store.get('usage', null)?.at || 0) > 60e3) { usageTry = Date.now(); try { const u = await req('usage', { cwd }); store.set('usage', { at: Date.now(), limits: u.limits }) } catch {} }
+        useTile(); bell()
+      }
+      await new Promise(r => setTimeout(r, 3000))
+    }
+  } finally { tilesOn = false }
+}
+useTile(); if (roomy.matches) tiles()
 // Terminal: the box's own terminal page (home.s1d.me/term/), in a popup that stays loaded, so the shell keeps its screen between openings.
 const TERM = '/term/'
 $('term').onclick = () => {
@@ -897,7 +920,7 @@ $('term').onclick = () => {
 $('termx').onclick = () => $('termd').close()
 $('termtab').onclick = () => window.open(TERM, '_blank')
 document.body.dataset.files = filesPos()
-const contextSheet = () => loadSheet('Context', 'context', { id }, c => sheet('Context', el('p', { textContent: `${num(c.total)} of ${num(c.max)} tokens (${Math.round(c.percent)}%)` }), bar(c.percent), ...c.parts.map(p => kv(p.name, num(p.tokens))), c.auto ? el('p', { className: 'hint', textContent: `Older messages are summarized automatically near ${num(c.auto)}.` }) : null, done()))
+const contextSheet = () => loadSheet('Context', 'context', { id, model: st.live ? undefined : st.last?.model }, c => { if (id && !st.live) store.set(maxKey(), c.max); const now = ctxNow() || { used: c.total, percent: c.percent }; return sheet('Context', el('p', { textContent: `${num(now.used)} of ${num(c.max)} tokens (${Math.round(now.percent)}%)` }), bar(now.percent), now.used !== c.total ? el('p', { className: 'hint', textContent: `Measured from the last request. The parts below are Claude Code's estimate (${num(c.total)} in all).` }) : null, ...c.parts.map(p => kv(p.name, num(p.tokens))), c.auto ? el('p', { className: 'hint', textContent: `Older messages are summarized automatically near ${num(c.auto)}.` }) : null, done()) })
 const usageSheet = () => loadSheet('Account and usage', 'usage', here(), u => sheet('Account and usage', ...(u.limits.length ? u.limits.flatMap(l => [kv(l.name, `${Math.round(l.percent)}%${l.resets ? ', resets ' + clock(l.resets) : ''}`), bar(l.percent)]) : [el('p', { textContent: 'No limits are in use right now.' })]), u.email ? kv('Account', u.email) : null, u.plan ? kv('Plan', u.plan) : null, u.lines ? kv('Lines changed in this run', `+${u.lines[0]} −${u.lines[1]}`) : null, kv('Claude Code', u.version || ''), kv('Folder', short(cwd)), id ? kv('Chat ID', id) : null, done()))
 function mcpSheet() {
   const names = { connected: 'Connected', failed: 'Failed', 'needs-auth': 'Needs sign-in. Do this in a terminal with /mcp', pending: 'Still connecting', disabled: 'Off' }
@@ -1038,7 +1061,7 @@ function paint() {
   const has = T.value.trim() || pics.length || files.length
   document.querySelector('main>header').classList.toggle('chat', !!id)
   $('title').children[0].textContent = id ? title || 'Chat' : 'New chat'
-  $('title').children[1].textContent = (id && where ? `Open in ${where} · ` : st.tasks ? `${st.tasks} in background · ` : st.percent >= 50 ? `${Math.round(st.percent)}% of context used · ` : '') + short(cwd)
+  $('title').children[1].textContent = (id && where ? `Open in ${where} · ` : st.tasks ? `${st.tasks} in background · ` : (ctxNow()?.percent ?? st.percent) >= 50 ? `${Math.round(ctxNow()?.percent ?? st.percent)}% of context used · ` : '') + short(cwd)
   $('sug').hidden = !(st.suggestion && st.live && !st.busy && !has && !asks.length); if ($('sug').lastElementChild.textContent !== (st.suggestion || '')) $('sug').lastElementChild.textContent = st.suggestion || ''
   $('mode').textContent = MODES[mode]?.[0] || mode; $('mode').classList.toggle('danger', mode === 'bypassPermissions')
   const cur = info(model); $('model').textContent = [cur?.value === 'default' ? cur.description.split(' · ')[0] || 'Default' : cur?.name || model || 'Default', effort && cur?.efforts?.includes(effort) ? EFFORT[effort] : '', fast && cur?.fast ? 'Fast' : ''].filter(Boolean).join(' · ')
@@ -1052,13 +1075,9 @@ const vv = window.visualViewport
 // The keyboard is open when the visible height drops well below the tallest seen at this width (rotation resets it).
 let tallest = 0, wide0 = 0
 const fit = () => { if (vv.scale > 1.01) return; if (vv.width !== wide0) { wide0 = vv.width; tallest = 0 } tallest = Math.max(tallest, vv.height); document.documentElement.classList.toggle('kb', vv.height < tallest - 150); document.documentElement.style.setProperty('--vh', vv.height + 'px'); scrollTo(0, 0); if (stick) bottom(); queueMicrotask(() => { foot(); suggest() }) }
-if (vv) { vv.addEventListener('resize', fit); fit() }
+if (vv) vv.addEventListener('resize', fit)
 
-hello(); paint(); foot(); bell()
 $('log').addEventListener('click', e => { const a = e.target.closest('.md code'); if (a && !a.closest('pre') && /^[~.\w/-]*[\w-]+\.\w{1,8}(:\d+)?$/.test(a.textContent) && !getSelection().toString()) fileSheet(a.textContent.replace(/:\d+$/, ''), true) })
-const h = location.hash.slice(1); if (h) openChat(h, false); else { T.value = store.get('draft.new', ''); grow(); paint() }
-connect()
-if (wide.matches && filesPos() !== 'popup' && store.get('filesOpen', false)) { const go = setInterval(() => { if (up) { clearInterval(go); openFiles() } }, 100) }
 window.pocketStarted = true
 // Full screen (Settings, Layout): browsers allow it only from a tap, so after opening or leaving it, the next tap enters it again.
 function goFull() { if (store.get('full', false) && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}) }
@@ -1088,13 +1107,21 @@ T.addEventListener('pointerdown', e => { slide = e.pointerType === 'touch' ? { x
 T.addEventListener('pointerup', e => { if (slide && ghostText && e.clientX - slide.x > 50 && Math.abs(e.clientY - slide.y) < 40) takeGhost(); slide = null })
 // Context chip in the message box: how full this chat's context is. Read when a chat opens and each time Claude finishes; tap for the breakdown.
 let ctxFor = null
+// Live chats and VS Code chats report the tokens of their last request (st.used); the size of the window comes from Claude Code once per chat.
+const maxKey = () => 'ctxmax.' + (st.last?.model || id)   // the window size belongs to the model
+const ctxNow = () => { const max = st.max || (id ? store.get(maxKey(), 0) : 0); return st.used && max ? { used: st.used, max, percent: 100 * st.used / max } : null }
 function ctxChip() {
-  const c = $('ctx'), v = id ? store.get('ctx.' + id, null) : null
+  const c = $('ctx'), now = ctxNow(), v = now ? now.percent : st.percent ?? (id ? store.get('ctx.' + id, null) : null)
   c.hidden = !id; c.textContent = v == null ? 'Context' : Math.round(v) + '%'; c.classList.toggle('danger', v >= 80)
-  if (!id || !up) return
-  if (st.busy) { ctxFor = null; return }
-  if (ctxFor === id) return
-  ctxFor = id; const chat = id
-  req('context', { id: chat }).then(r => { store.set('ctx.' + chat, r.percent); if (chat === id) ctxChip() }, () => {})
+  if (!id || !up || st.max || ctxFor === id || (st.busy && st.live) || (now && !st.live)) return
+  ctxFor = id; const chat = id, key = maxKey()
+  req('context', { id: chat, model: st.last?.model }).then(r => { store.set(key, r.max); store.set('ctx.' + chat, r.percent); if (chat === id) ctxChip() }, () => {})
 }
 $('ctx').onclick = contextSheet
+
+// Start last, so every function and value above is defined.
+if (vv) fit()
+hello(); paint(); foot(); bell()
+const h = location.hash.slice(1); if (h) openChat(h, false); else { T.value = store.get('draft.new', ''); grow(); paint() }
+connect()
+if (wide.matches && filesPos() !== 'popup' && store.get('filesOpen', false)) { const go = setInterval(() => { if (up) { clearInterval(go); openFiles() } }, 100) }
