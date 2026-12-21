@@ -43,7 +43,10 @@ const FILES = {
 // img-src has no remote hosts: text Claude repeats from a web page must not be able to call out.
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 // Each release gets its own script addresses, so an old cached script can never run with a new page.
-const VERSION = ['index.html', 'app.js', 'app.css', 'theme.js'].reduce((h, f) => h.update(fs.readFileSync(path.join(HERE, 'public', f))), createHash('sha256')).digest('hex').slice(0, 12)
+const version = () => ['index.html', 'app.js', 'app.css', 'theme.js'].reduce((h, f) => h.update(fs.readFileSync(path.join(HERE, 'public', f))), createHash('sha256')).digest('hex').slice(0, 12)
+let VERSION = version(), versionTimer
+// A changed page file gets a new version at once, and open pages are told, so they reload (an installed app has no reload button).
+fs.watch(path.join(HERE, 'public'), () => { clearTimeout(versionTimer); versionTimer = setTimeout(() => { let v; try { v = version() } catch { return } if (v === VERSION) return; VERSION = v; for (const c of clients) c.tx({ t: 'version', v }) }, 500) })
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && (req.url.startsWith('/gfont.css?') || req.url.startsWith('/gfont/'))) return void serveFont(req, res)
   if (req.method === 'GET' && req.url.startsWith('/img/')) return void image(req, res)
