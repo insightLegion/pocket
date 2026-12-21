@@ -735,7 +735,7 @@ async function drawAt() {
 }
 function mention() { close(); const p = T.selectionStart, pre = p && !/\s/.test(T.value[p - 1]) ? ' @' : '@'; T.setRangeText(pre, p, p, 'end'); T.focus(); T.oninput() }
 $('add').onclick = () => fromBar('add', addSheet)
-const addSheet = () => sheet('Add to your message', opt('Photos', 'From your camera or gallery', false, () => $('file').click()), opt('Files', 'PDF, code, data. Up to 25 MB each', false, () => $('any').click()), opt('A file on the box', 'Search the project folder', false, mention))
+const addSheet = () => sheet('Add to your message', opt('Photos', 'From your camera or gallery', false, () => pickFile('file')), opt('Files', 'PDF, code, data. Up to 25 MB each', false, () => pickFile('any')), opt('A file on the box', 'Search the project folder', false, mention))
 $('any').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addAny(f) }
 async function addAny(fs) {
   const im = fs.filter(f => /^image\/(png|jpeg|gif|webp|heic|avif)/.test(f.type)); if (im.length) await addPics(im)
@@ -893,7 +893,7 @@ async function monSheet() {
 }
 $('mon').onclick = () => { side(false); monSheet() }
 $('use').onclick = () => { side(false); usageSheet() }
-$('find').onclick = () => findSheet()
+$('find').onclick = () => { if (id) return findSheet(); roomy.matches ? fold(false) : side(true); setTimeout(() => $('search').focus(), 250) }   // home: search the chats
 // The drawer's tiles: server load every 3 s and plan usage every minute, while the drawer is on screen.
 let tilesOn = false, usageTry = 0
 const limitPct = (u, name) => u?.limits?.find(l => l.name === name)?.percent
@@ -1089,13 +1089,20 @@ const vv = window.visualViewport
 // The keyboard is open when the visible height drops well below the tallest seen at this width (rotation resets it).
 // Second check for phones where the height never drops while the page watches (full screen): a focused text field on a touch screen with much less height than the screen.
 let tallest = 0, wide0 = 0, touch = matchMedia('(pointer:coarse)')
-const fit = () => { if (vv.scale > 1.01) return; if (vv.width !== wide0) { wide0 = vv.width; tallest = 0 } tallest = Math.max(tallest, vv.height); document.documentElement.classList.toggle('kb', vv.height < tallest - 150 || (touch.matches && /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && vv.height < screen.height * 0.72)); document.documentElement.style.setProperty('--vh', vv.height + 'px'); scrollTo(0, 0); if (stick) bottom(); queueMicrotask(() => { foot(); suggest() }) }
+const vk = navigator.virtualKeyboard
+const fit = () => { if (vv.scale > 1.01) return; const k = vk?.overlaysContent ? vk.boundingRect : null, h = k?.height > 0 ? k.y : vv.height; if (vv.width !== wide0) { wide0 = vv.width; tallest = 0 } tallest = Math.max(tallest, vv.height); document.documentElement.classList.toggle('kb', k?.height > 0 || vv.height < tallest - 150 || (touch.matches && /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && vv.height < screen.height * 0.72)); document.documentElement.style.setProperty('--vh', h + 'px'); scrollTo(0, 0); if (stick) bottom(); queueMicrotask(() => { foot(); suggest() }) }
+// Chrome on Android can measure its keyboard (VirtualKeyboard API): the page then ends exactly at the keyboard's top.
+// If it reports nothing while a text field has focus, give the resizing back to the browser.
+if (vk) { vk.overlaysContent = true; vk.addEventListener('geometrychange', fit); document.addEventListener('focusin', e => { if (touch.matches && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) setTimeout(() => { if (vk.overlaysContent && document.activeElement === e.target && !vk.boundingRect.height) { vk.overlaysContent = false; fit() } }, 900) }) }
 if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); for (const e of ['focusin', 'focusout']) document.addEventListener(e, () => setTimeout(fit, 350)) }   // the keyboard takes a moment to open
 
 $('log').addEventListener('click', e => { const a = e.target.closest('.md code'); if (a && !a.closest('pre') && /^[~.\w/-]*[\w-]+\.\w{1,8}(:\d+)?$/.test(a.textContent) && !getSelection().toString()) fileSheet(a.textContent.replace(/:\d+$/, ''), true) })
 window.pocketStarted = true
 // Full screen (Settings, Layout): browsers allow it only from a tap, so after opening or leaving it, the next tap enters it again.
-function goFull() { if (store.get('full', false) && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}) }
+// The phone's picker and a full-screen request in the same tap fight, and the picker loses: leave full screen first, come back on a later tap.
+let picking = 0
+function pickFile(input) { picking = Date.now(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); $(input).click() }
+function goFull() { if (Date.now() - picking < 2000) return armFull(); if (store.get('full', false) && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}) }
 const armFull = () => { if (store.get('full', false) && !document.fullscreenElement) addEventListener('click', goFull, { once: true }) }
 document.addEventListener('fullscreenchange', armFull); armFull()
 // Autosuggest: grey text after what you typed. Empty box: Claude's suggested next prompt; "/…": a command; otherwise your latest
@@ -1106,8 +1113,7 @@ const loadPrompts = () => req('prompts').then(p => { prompts = p; store.set('pro
 function suggest() {
   const v = T.value; let g = ''
   if (document.activeElement === T && T.selectionStart === v.length && T.selectionEnd === v.length) {
-    if (!v) g = st.live && !st.busy && st.suggestion || ''
-    else if (/^\/[\w:.-]*$/.test(v)) { const f = v.slice(1).toLowerCase(), c = commands.find(c => c.name.toLowerCase().startsWith(f)); g = c ? c.name.slice(f.length) + ' ' : '' }
+    if (/^\/[\w:.-]*$/.test(v)) { const f = v.slice(1).toLowerCase(), c = commands.find(c => c.name.toLowerCase().startsWith(f)); g = c ? c.name.slice(f.length) + ' ' : '' }
     else if (v.trim().length >= 2) { const lv = v.toLowerCase(), p = prompts.find(p => p.length > v.length && p.toLowerCase().startsWith(lv)); g = p ? p.slice(v.length) : '' }
   }
   ghostText = g; ghost.hidden = !g; if (!g) return
