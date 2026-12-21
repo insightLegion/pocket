@@ -894,20 +894,6 @@ async function monSheet() {
 $('mon').onclick = () => { side(false); monSheet() }
 $('use').onclick = () => { side(false); usageSheet() }
 $('find').onclick = () => findSheet()
-// Voice: the browser's own speech recognition (Chrome sends the audio to Google). Words go in at the cursor; tap again to stop.
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition
-let hearing = null
-if (Speech) $('mic').hidden = false
-$('mic').onclick = () => {
-  if (hearing) return hearing.stop()
-  const r = hearing = new Speech(), at = T.selectionStart, before = T.value.slice(0, at), after = T.value.slice(T.selectionEnd)
-  r.lang = navigator.language || 'en-IN'; r.interimResults = true; r.continuous = true
-  const pad = before && !/\s$/.test(before) ? ' ' : ''
-  r.onresult = e => { const said = [...e.results].map(x => x[0].transcript).join(''); T.value = before + pad + said + after; T.setSelectionRange((before + pad + said).length, (before + pad + said).length); T.oninput() }
-  r.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') toast(e.error === 'not-allowed' ? 'Allow the microphone for this page to speak a message' : 'Speech stopped: ' + e.error) }
-  r.onend = () => { hearing = null; $('mic').classList.remove('on') }
-  $('mic').classList.add('on'); r.start()
-}
 // The drawer's tiles: server load every 3 s and plan usage every minute, while the drawer is on screen.
 let tilesOn = false, usageTry = 0
 const limitPct = (u, name) => u?.limits?.find(l => l.name === name)?.percent
