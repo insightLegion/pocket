@@ -3,7 +3,7 @@ export const cut = (s, n) => s.length > n ? s.slice(0, n) + `\n… ${s.length - 
 export const slim = (v, n = 6000) => typeof v === 'string' ? cut(v, n) : Array.isArray(v) ? v.slice(0, 60).map(x => slim(x, n))
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, slim(x, n)])) : v
 // Picture files a tool names in its result, e.g. Playwright's "[Screenshot of viewport](./shot.png)": the picture itself is not in the transcript.
-export const picLinks = t => [...(t || '').matchAll(/\]\(([^()\s]+\.(?:png|jpe?g|gif|webp))\)/gi)].map(x => x[1])
+export const picLinks = t => [...(t || '').matchAll(/^- \[Screenshot[^\]\n]*\]\(([^()\s]+\.(?:png|jpe?g|gif|webp))\)$/gim)].map(x => x[1])
 export const asText = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n') : ''
 
 export function userText(t) {

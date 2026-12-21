@@ -54,5 +54,6 @@ test('context in use is every input token of the last request plus its reply', (
 test('a Playwright screenshot result counts its linked picture file', () => {
   const m = { type: 'user', uuid: 'u1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: '### Result\n- [Screenshot of viewport](./pocket-home.png)\n### Ran Playwright code' }] }] } }
   assert.equal(toItems(m)[0].imgs, 1)
-  assert.deepEqual(picLinks('see [a](/tmp/x.JPG) and [b](notes.md)'), ['/tmp/x.JPG'])
+  assert.deepEqual(picLinks('- [Screenshot of element](/tmp/x.JPG)\n- [b](notes.md)'), ['/tmp/x.JPG'])
+  assert.deepEqual(picLinks('grep output: ](./pocket-home.png)\n- [a](./b.png)'), [])   // only Playwright's own screenshot lines
 })

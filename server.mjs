@@ -76,7 +76,7 @@ function picLine(id, u) {
       let start = 0
       for (let nl = buf.indexOf(10); nl !== -1; start = nl + 1, nl = buf.indexOf(10, start)) {
         const line = buf.subarray(start, nl)
-        if (line.includes('"type":"image"') || /\]\([^()\s"]+\.(?:png|jpe?g|gif|webp)\)/i.test(line.toString('latin1'))) {
+        if (line.includes('"type":"image"') || /\[Screenshot[^\]"]*\]\([^()\s"]+\.(?:png|jpe?g|gif|webp)\)/i.test(line.toString('latin1'))) {
           // a message sent while Claude was working is saved as an attachment, known to the page by its source_uuid
           const t = line.toString('latin1')
           for (const m of [/"uuid":"([0-9a-f-]{36})"/.exec(t), /"source_uuid":"([0-9a-f-]{36})"/.exec(t)]) if (m && !x.at.has(m[1])) x.at.set(m[1], [x.pos + start, nl - start])
