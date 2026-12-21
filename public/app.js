@@ -291,10 +291,11 @@ function drawList() {
   const f = $('search').value.trim().toLowerCase(), box = $('list'), top = box.scrollTop; let day = ''
   box.replaceChildren()
   const now = new Date().setHours(0, 0, 0, 0)
-  for (const s of [...list].sort((a, b) => (b.asks > 0) - (a.asks > 0) || b.at - a.at)) {
+  const pins = store.get('pins', [])
+  for (const s of [...list].sort((a, b) => (b.asks > 0) - (a.asks > 0) || pins.includes(b.id) - pins.includes(a.id) || b.at - a.at)) {
     if (f && !(s.title + ' ' + s.cwd).toLowerCase().includes(f) && !inText?.has(s.id)) continue
     if (!f && !!s.archived !== showOld) continue
-    const d = s.asks ? 'Needs you' : s.at >= now ? 'Today' : s.at >= now - 864e5 ? 'Yesterday' : s.at >= now - 7 * 864e5 ? 'Past week' : 'Older'
+    const d = s.asks ? 'Needs you' : pins.includes(s.id) ? 'Pinned' : s.at >= now ? 'Today' : s.at >= now - 864e5 ? 'Yesterday' : s.at >= now - 7 * 864e5 ? 'Past week' : 'Older'
     if (d !== day) box.append(el('h3', { textContent: day = d }))
     const b = el('button', { className: 'row1' + (s.unread ? ' un' : ''), onclick: () => { side(false); openChat(s.id) } }, el('div', { className: 't' }, el('span', { textContent: s.title }), s.asks || s.busy || s.jobs || s.unread ? el('i', { textContent: s.asks ? 'Waiting' : s.busy || s.jobs ? 'Working' : 'New' }) : null), el('small', { textContent: short(s.cwd) + (s.where ? ` · open in ${s.where}` : '') }))
     if (s.id === id) b.setAttribute('aria-current', 'true')
@@ -796,7 +797,7 @@ function menu() {
     ['Message', 'Add photos or files', 'Attach from this device', addSheet, 1], ['Message', 'Mention a file', 'Point Claude at a project file', mention, 1],
     ['Files', 'Browse files', 'See the tree, download, change folder', () => openFiles(true), 1],
     ['Chat', 'New chat', 'Start in the same folder', () => { store.set('cwd', short(cwd)); newChat() }, 1], ['Chat', 'Rewind', 'Go back to an earlier message', rewindList, c], ['Chat', 'Copy this chat', 'Continue in a copy, keep the original', () => forkAt(), c],
-    ['Chat', 'Side question', 'Ask without adding to the chat', sideSheet, c], ['Chat', 'Find in this chat', '', findSheet, c], ['Chat', 'Files changed', 'Every edit Claude made in this chat', changesSheet, c], ['Chat', 'Bookmarks', '', marksSheet, c],
+    ['Chat', 'Side question', 'Ask without adding to the chat', sideSheet, c], ['Chat', 'Find in this chat', '', findSheet, c], ['Chat', 'Continue in VS Code', 'Opens the folder and copies the resume command', () => toVsCode(list.find(x => x.id === id) || { id, cwd }), c], ['Chat', 'Files changed', 'Every edit Claude made in this chat', changesSheet, c], ['Chat', 'Bookmarks', '', marksSheet, c],
     ['Chat', 'Tasks and agents', 'See, stop, or move work to the background', tasksSheet, c], ['Chat', 'Copy last reply', '', () => { const l = [...$('log').querySelectorAll('.acts button')].filter(b => b.mark).pop(); l ? copyText(l.mark) : toast('No reply yet') }, c], ['Chat', 'Export', 'Save or share as a text file', exportChat, c],
     ['Model', 'Model and effort', $('model').textContent, modelSheet, 1], ['Model', 'Permissions', MODES[mode]?.[0] || mode, modeSheet, 1], ['Model', 'Output style', 'How Claude writes its replies', styleSheet, 1], ['Model', 'Context', 'What fills the context window', contextSheet, c], ['Model', 'Compact', 'Summarize older messages to free space', () => { T.value.trim() ? toast('Send or clear your message first') : go({ t: 'send', id, cwd, text: '/compact', mode, model, effort, fast, think, images: [] }) }, c],
     ['Setup', 'Account and usage', 'Plan limits and version', usageSheet, 1], ['Setup', 'MCP servers', 'Status, on or off, reconnect', mcpSheet, 1], ['Setup', 'Instructions and memory', 'CLAUDE.md and saved notes', memorySheet, 1], ['Setup', 'Permission rules and hooks', '', rulesSheet, 1],
@@ -892,6 +893,21 @@ async function monSheet() {
 }
 $('mon').onclick = () => { side(false); monSheet() }
 $('use').onclick = () => { side(false); usageSheet() }
+$('find').onclick = () => findSheet()
+// Voice: the browser's own speech recognition (Chrome sends the audio to Google). Words go in at the cursor; tap again to stop.
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition
+let hearing = null
+if (Speech) $('mic').hidden = false
+$('mic').onclick = () => {
+  if (hearing) return hearing.stop()
+  const r = hearing = new Speech(), at = T.selectionStart, before = T.value.slice(0, at), after = T.value.slice(T.selectionEnd)
+  r.lang = navigator.language || 'en-IN'; r.interimResults = true; r.continuous = true
+  const pad = before && !/\s$/.test(before) ? ' ' : ''
+  r.onresult = e => { const said = [...e.results].map(x => x[0].transcript).join(''); T.value = before + pad + said + after; T.setSelectionRange((before + pad + said).length, (before + pad + said).length); T.oninput() }
+  r.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') toast(e.error === 'not-allowed' ? 'Allow the microphone for this page to speak a message' : 'Speech stopped: ' + e.error) }
+  r.onend = () => { hearing = null; $('mic').classList.remove('on') }
+  $('mic').classList.add('on'); r.start()
+}
 // The drawer's tiles: server load every 3 s and plan usage every minute, while the drawer is on screen.
 let tilesOn = false, usageTry = 0
 const limitPct = (u, name) => u?.limits?.find(l => l.name === name)?.percent
@@ -1043,9 +1059,17 @@ function addRule() {
   const seg = (o, get, set) => { const d = el('div', { className: 'seg' }), draw = () => d.replaceChildren(...Object.entries(o).map(([k, n]) => keepOpen(n, '', get() === k, () => { set(k); draw() }))); draw(); return d }
   sheet('Add a rule', inp, sect('What happens'), seg(KIND, () => kind, v => { kind = v }), sect('Where it applies'), seg(WHERE, () => where, v => { where = v }), btn('pri', 'Add', async () => { try { await req('addRule', { ...here(), kind, where, rule: inp.value }); rulesSheet() } catch (e) { toast(e.message) } }), btn('sec', 'Cancel', rulesSheet))
 }
+const pinChat = chat => { const p = store.get('pins', []); store.set('pins', p.includes(chat) ? p.filter(x => x !== chat) : [chat, ...p]); drawList() }
+// VS Code here is code-server: open the chat's folder there and copy the command that resumes this chat in its terminal.
+async function toVsCode(s) {
+  const code = location.pathname.includes('/proxy/') ? location.pathname.split('/proxy/')[0] + '/' : ''
+  await copyText(`claude --resume ${s.id}`); toast('Resume command copied. Paste it in the VS Code terminal.')
+  if (code) open(`${code}?folder=${encodeURIComponent(s.cwd)}`, '_blank', 'noopener')
+}
 function chatSheet(s) {
   const inp = el('input', { value: s.title }); inp.setAttribute('aria-label', 'Chat name'); const call = (n, a) => req(n, { id: s.id, ...a }).catch(e => toast(e.message))
   sheet('Chat', el('p', { textContent: short(s.cwd) }), inp, btn('pri', 'Rename', () => { close(); const t = inp.value.trim(); if (t) { if (s.id === id) { title = t; paint() } tx({ t: 'rename', id: s.id, title: t }) } }),
+    btn('sec', store.get('pins', []).includes(s.id) ? 'Unpin' : 'Pin to the top', () => { close(); pinChat(s.id) }), btn('sec', 'Continue in VS Code', () => { close(); toVsCode(s) }),
     btn('sec', s.unread ? 'Mark as read' : 'Mark as unread', () => { close(); call('unread', { on: !s.unread }) }), btn('sec', s.archived ? 'Move out of archive' : 'Archive', () => { close(); call('archive', { on: !s.archived }) }), btn('sec', 'Copy chat ID', () => { close(); copyText(s.id) }),
     btn('sec danger', 'Delete', () => sheet('Delete this chat?', el('p', { textContent: `“${s.title}” is deleted from the box. This cannot be undone.` }), btn('sec danger', 'Delete', async () => { close(); try { await req('remove', { id: s.id }); if (s.id === id) newChat() } catch (e) { toast(e.message) } }), btn('pri', 'Keep it', close))))
 }
