@@ -347,7 +347,8 @@ function photos(i, tool) {
   const row = el('div', { className: 'photos' })
   for (let k = 0; k < i.images; k++) {
     const src = `img/${id}/${i.u}/${k}${tool ? '/' + tool : ''}`, im = el('img', { src, alt: 'Photo', decoding: 'async', onclick: e => { e.stopPropagation(); sheet('Photo', el('img', { src, className: 'full', alt: 'Photo' })) } })
-    im.onerror = () => im.tried ? im.replaceWith(el('small', { textContent: 'Photo not found' })) : setTimeout(() => { im.tried = 1; im.src = src + '?r' }, 3000)   // a tool's picture can be asked for before Claude Code saves it; row.append(im)
+    im.onerror = () => im.tried ? im.replaceWith(el('small', { textContent: 'Photo not found' })) : setTimeout(() => { im.tried = 1; im.src = src + '?r' }, 3000)   // a tool's picture can be asked for before Claude Code saves it
+    row.append(im)
   }
   return row
 }
