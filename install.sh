@@ -35,7 +35,8 @@ After=network.target
 User=$me
 WorkingDirectory=$dir
 Environment=HOME=$HOME PORT=$port CLAUDE_BIN=$claude PATH=$(dirname "$claude"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=$(command -v node) server.mjs
+Environment=MALLOC_ARENA_MAX=2
+ExecStart=$(command -v node) --optimize-for-size --max-semi-space-size=1 server.mjs
 ExecReload=/bin/kill -USR2 \$MAINPID
 Restart=always
 RestartSec=2

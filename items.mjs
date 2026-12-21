@@ -61,10 +61,17 @@ export function addTokens(text, seen, days) {
     if (!l.includes('"usage"')) continue
     let m; try { m = JSON.parse(l) } catch { continue }
     const u = m.type === 'assistant' && m.message?.usage, mid = m.message?.id
-    if (!u || !m.timestamp || (mid && seen.has(mid))) continue
-    if (mid) seen.add(mid)
+    if (!u || !m.timestamp || (mid && seen.last === mid)) continue     // a reply's lines come one after another
+    seen.last = mid
     const d = new Date(m.timestamp), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     const x = days[day] ||= { fresh: 0, cached: 0 }
     x.fresh += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); x.cached += u.cache_read_input_tokens || 0
   }
 }
+
+// A raw transcript line as the SDK's getSessionMessages would give it, or null for lines the page never draws.
+export const lineMsg = j => j.type === 'attachment'
+  ? (j.attachment?.type === 'queued_command' ? { type: 'user', uuid: j.uuid, timestamp: j.timestamp, isQueuedCommand: true, message: { content: j.attachment.prompt } } : null)
+  : j.type === 'user' || j.type === 'assistant' ? j : null
+// Can this line follow the chain read so far? Parallel tool results point a few lines back; anything else (a rewind, a compact) needs a full read.
+export const follows = (j, last, recent) => j.parentUuid === last || (recent.includes(j.parentUuid) && Array.isArray(j.message?.content) && j.message.content.some(b => b.type === 'tool_result'))

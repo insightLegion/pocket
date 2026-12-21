@@ -193,7 +193,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       for (const f of await fsp.readdir(root, { recursive: true }).catch(() => [])) {
         if (!f.endsWith('.jsonl')) continue
         const full = path.join(root, f); let st; try { st = await fsp.stat(full) } catch { continue }
-        const t = tokenFiles.get(full) || { pos: 0, seen: new Set() }
+        const t = tokenFiles.get(full) || { pos: 0, seen: { last: null } }
         if (st.mtimeMs < since || st.size <= t.pos) continue
         const fh = await fsp.open(full, 'r')
         try {

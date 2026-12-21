@@ -60,6 +60,6 @@ test('a Playwright screenshot result counts its linked picture file', () => {
 
 test('tokens per day count each reply once', () => {
   const l = JSON.stringify({ type: 'assistant', timestamp: '2026-12-22T10:00:00', message: { id: 'm1', usage: { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 } } })
-  const days = {}; addTokens(l + '\n' + l + '\n', new Set(), days)
+  const days = {}; addTokens(l + '\n' + l + '\n', { last: null }, days)
   assert.deepEqual(days, { '2026-12-22': { fresh: 15, cached: 100 } })
 })

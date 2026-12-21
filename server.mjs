@@ -11,7 +11,7 @@ import * as push from './push.mjs'
 import { serveFont } from './gfont.mjs'
 import { makeRpc, download, saved, save } from './extras.mjs'
 import { query, listSessions, getSessionInfo, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk'
-import { cut, slim, toItems, ctxUsed, picLinks, asText } from './items.mjs'
+import { cut, slim, toItems, ctxUsed, picLinks, asText, lineMsg, follows } from './items.mjs'
 
 const PORT = Number(process.env.PORT || 8123)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -109,7 +109,46 @@ function image(req, res) {
 }
 
 // ---------- transcript -> small display items ----------
-const history = async id => (await getSessionMessages(id)).flatMap(toItems)
+// Chats open on a phone are read once with the SDK, then only their new lines: a long chat's transcript is hundreds of MB.
+const hist = new Map()                                     // id -> { f, pos, last, recent, items, seen }, the 3 most recent chats
+function lines(f, pos, each) {                             // each complete line from pos; returns the new position
+  const fd = fs.openSync(f, 'r')
+  try {
+    for (let size = 1 << 20; ;) {
+      const buf = Buffer.alloc(size), got = fs.readSync(fd, buf, 0, size, pos); if (!got) return pos
+      const end = buf.subarray(0, got).lastIndexOf(10) + 1
+      if (!end) { if (got < size) return pos; size *= 2; continue }      // a line longer than the buffer
+      let a = 0; for (let nl = buf.indexOf(10, a); nl !== -1 && nl < end; a = nl + 1, nl = buf.indexOf(10, a)) if (each(buf, a, nl) === false) return -1
+      pos += end; size = 1 << 20
+    }
+  } finally { fs.closeSync(fd) }
+}
+const CHAIN = Buffer.from('{"parentUuid"')
+function grow(h) {
+  if (fs.statSync(h.f).size < h.pos) return false
+  const pos = lines(h.f, h.pos, (buf, a, b) => {
+    if (b - a < CHAIN.length || buf.compare(CHAIN, 0, CHAIN.length, a, a + CHAIN.length) !== 0) return
+    const j = JSON.parse(buf.toString('utf8', a, b)); if (j.isSidechain) return
+    if (h.last && !follows(j, h.last, h.recent)) return false
+    h.last = j.uuid; h.recent.push(j.uuid); if (h.recent.length > 50) h.recent.shift()
+    const m = lineMsg(j); if (m && !h.seen.has(j.uuid)) h.items.push(...toItems(m))
+  })
+  if (pos < 0) return false
+  h.pos = pos; return true
+}
+async function history(id) {
+  const f = transcript(id); if (!f) return (await getSessionMessages(id)).flatMap(toItems)
+  let h = hist.get(id)
+  if (h?.f === f) try { if (grow(h)) { hist.delete(id); hist.set(id, h); return h.items } } catch {}
+  const size = fs.statSync(f).size, back = Math.max(0, size - (8 << 20))     // the chain's end, read from the last 8 MB
+  if (hist.has(id)) console.warn('history: full read of', id)   // a rewind or a compact
+  h = { f, pos: size, last: null, recent: [] }
+  lines(f, back, (buf, a, b) => { if (buf.compare(CHAIN, 0, CHAIN.length, a, a + CHAIN.length) === 0) try { const j = JSON.parse(buf.toString('utf8', a, b)); if (!j.isSidechain) { h.last = j.uuid; h.recent.push(j.uuid); if (h.recent.length > 50) h.recent.shift() } } catch {} })
+  h.items = (await getSessionMessages(id)).flatMap(toItems); h.seen = new Set(h.items.slice(-300).map(i => i.u))
+  try { grow(h) } catch {}                                  // lines written while the SDK read
+  hist.delete(id); hist.set(id, h); if (hist.size > 3) hist.delete(hist.keys().next().value)
+  return h.items
+}
 
 // ---------- sessions open in another program (VS Code, a terminal) ----------
 function openElsewhere() {

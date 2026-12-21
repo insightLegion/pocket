@@ -214,6 +214,15 @@ File browser:
 POCKET_STATE=/tmp/pocket-test-state PORT=8124 CLAUDE_BIN=$HOME/.local/bin/claude node server.mjs
 ```
 
+## Memory
+
+- The server reads a chat's transcript once with the SDK, then reads only the new lines (`history` in `server.mjs`). A long chat's transcript can be hundreds of MB, and the old way read it all again at each new step.
+- A full read happens again only after a rewind or a compact. The log then shows "history: full read of <id>".
+- Only the 3 most recent chats are kept in memory.
+- The token count reads only new bytes of each transcript, 16 MB at a time.
+- The service runs Node with `--optimize-for-size --max-semi-space-size=1` and `MALLOC_ARENA_MAX=2`. It uses about 90 MB idle.
+- The service's memory figure in systemd also counts the kernel's file cache of the transcripts. The kernel frees this cache when it needs memory.
+
 ## Tests
 
 ```sh
