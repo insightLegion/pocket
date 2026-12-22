@@ -518,17 +518,6 @@ function range(t, get, set, min, max, step, unit) {
   return el('div', { className: 'line rng' }, el('span', { className: 'lbl' }, t), val, inp)
 }
 const pick = (accept, f) => { const i = el('input', { type: 'file', accept }); i.onchange = () => i.files[0] && f(i.files[0]); i.click() }
-// Liquid glass: a lens map drawn once on the phone; the phone's GPU bends the page behind each glass panel near its edges.
-// Chromium only (backdrop-filter with an SVG filter); other browsers keep the plain frosted glass.
-if (navigator.userAgentData) {
-  const n = 128, c = Object.assign(document.createElement('canvas'), { width: n, height: n }), x = c.getContext('2d'), img = x.createImageData(n, n), band = 0.22
-  const push = t => t < band ? (1 - t / band) ** 2 : 0   // 1 at the edge, 0 from `band` inwards
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const u = i / (n - 1), v = j / (n - 1); img.data.set([128 + 127 * (push(u) - push(1 - u)), 128 + 127 * (push(v) - push(1 - v)), 128, 255], 4 * (j * n + i)) }
-  x.putImageData(img, 0, 0)
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true'); svg.style.cssText = 'position:absolute;width:0;height:0'
-  svg.innerHTML = `<filter id="lq" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage href="${c.toDataURL()}" preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="26" xChannelSelector="R" yChannelSelector="G"/></filter>`
-  document.body.append(svg); document.documentElement.classList.toggle('lq', store.get('lens', true))
-}
 const isGlass = () => store.get('style', 'claude') === 'r1ytm'
 // Change the look: the page fades to the new colours.
 const look = (k, v, again) => { const go = () => { store.set(k, v); applyTheme(); if (again) redraw() }; document.startViewTransition && !still() ? document.startViewTransition(go) : go() }
@@ -568,7 +557,7 @@ function themesPage() {
 function glassPage() {
   const g = (k, v) => { store.set('glass', { ...part('glass', LOOK.GLASS), [k]: v }); applyTheme() }, G = part('glass', LOOK.GLASS)
   const c = card(range('Opacity', () => G.alpha, v => g('alpha', v), 10, 95, 1, '%'), range('Blur', () => G.blur, v => g('blur', v), 0, 60, 1, 'px'), range('Colour boost', () => G.sat, v => g('sat', v), 100, 240, 5, '%'),
-    range('Edge light', () => G.rim, v => g('rim', v), 0, 40, 1, '%'), range('Corner radius', () => G.radius, v => g('radius', v), 6, 30, 1, 'px'), navigator.userAgentData ? flip('Liquid lens', 'Bends the page behind the glass near its edges. Turn off if the glass stops blurring', () => store.get('lens', true), v => { store.set('lens', v); document.documentElement.classList.toggle('lq', v) }) : null, line('Default glass', '', btn('mini', 'Reset', () => look('glass', {}, true))))
+    range('Edge light', () => G.rim, v => g('rim', v), 0, 40, 1, '%'), range('Corner radius', () => G.radius, v => g('radius', v), 6, 30, 1, 'px'), line('Default glass', '', btn('mini', 'Reset', () => look('glass', {}, true))))
   if (!isGlass()) c.classList.add('dim')
   return [glassOnly(), c]
 }
@@ -1186,7 +1175,7 @@ const fit = () => { if (vv.scale > 1.01) return; const k = vk?.overlaysContent ?
 // Chrome on Android can measure its keyboard (VirtualKeyboard API): the page then ends exactly at the keyboard's top.
 // If it reports nothing while a text field has focus, give the resizing back to the browser.
 if (vk) { vk.overlaysContent = true; vk.addEventListener('geometrychange', fit); document.addEventListener('focusin', e => { if (touch.matches && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) setTimeout(() => { if (vk.overlaysContent && document.activeElement === e.target && !vk.boundingRect.height) { vk.overlaysContent = false; fit() } }, 900) }) }
-if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); for (const e of ['focusin', 'focusout', 'close']) document.addEventListener(e, () => { setTimeout(fit, 350); setTimeout(fit, 900) }, true) }   // the keyboard takes a moment to open or close; 'close': a sheet (photo view) shut while it moved
+if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); for (const e of ['focusin', 'focusout']) document.addEventListener(e, () => setTimeout(fit, 350)) }   // the keyboard takes a moment to open
 
 $('log').addEventListener('click', e => { const a = e.target.closest('.md code'); if (a && !a.closest('pre') && /^[~.\w/-]*[\w-]+\.\w{1,8}(:\d+)?$/.test(a.textContent) && !getSelection().toString()) fileSheet(a.textContent.replace(/:\d+$/, ''), true) })
 window.pocketStarted = true
