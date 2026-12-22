@@ -23,7 +23,7 @@ function connect() {
   if (ws && ws.readyState < 2) return
   const u = new URL('ws', location.href); u.protocol = u.protocol.replace('http', 'ws'); u.search = u.hash = ''
   const s = ws = new WebSocket(u)
-  s.onopen = () => { retry = 0; up = true; $('net').hidden = true; vis(); tx({ t: 'list' }); if (!id) probe(); if (id) tx({ t: 'open', id, limit: Math.max(150, loaded) }); paint(); loadPrompts(); flushOutbox() }
+  s.onopen = () => { retry = 0; up = true; $('net').hidden = true; vis(); tx({ t: 'list' }); if (!id) probe(); if (id) tx({ t: 'open', id, limit: Math.max(150, loaded) }); paint(); loadPrompts(); loadTokens(); flushOutbox() }
   s.onmessage = e => { seen = Date.now(); const m = JSON.parse(e.data); on[m.t]?.(m) }
   s.onclose = () => {
     if (ws !== s) return
@@ -912,6 +912,26 @@ $('tree').onclick = () => filesOn ? showFiles(false) : openFiles()
 // Server monitor, like htop: refreshed every 2 s while its panel is open and the page is in view.
 const pctBar = p => { const b = bar(p); b.classList.toggle('hot', p >= 85); return b }
 const gb = n => (n / 2 ** 30).toFixed(1)
+// RES from top: plain KiB, or with a unit (m, g, t).
+const resBytes = r => { const m = /^([\d.]+)([kmgt]?)$/i.exec(String(r)); return m ? m[1] * 1024 ** ({ '': 1, k: 1, m: 2, g: 3, t: 4 }[m[2].toLowerCase()]) : 0 }
+// What a process is, in plain words. The phone works this out; the server only lists them.
+const WHAT = [[/^\S*chrom(e|ium)\S*\s.*--type=renderer/, 'Test browser: a page'], [/^\S*chrom(e|ium)\S*\s.*--type=gpu/, 'Test browser: graphics'], [/^\S*chrom(e|ium)\S*\s.*--type=utility/, 'Test browser: helper'], [/^\S*chrom(e|ium)/, 'Test browser (Chromium)'], [/\.local\/bin\/claude\b|(^|\/)claude( |$)/, 'Claude Code chat'], [/server\.mjs/, 'Pocket server'], [/copilot/i, 'GitHub Copilot (VS Code)'], [/code-server.*extensionHost|type=extensionHost/, 'VS Code extensions'],
+  [/agentHost/, 'VS Code agent helper'], [/code-server/, 'VS Code in the browser (code-server)'], [/\.vscode-server/, 'VS Code server (desktop app)'], [/playwright-mcp|@playwright\/mcp/, 'Browser tool for Claude (Playwright)'],
+  [/^npm exec|\bnpx\b/, 'npm, starting a tool'], [/dockerd/, 'Docker engine'], [/containerd/, 'Container runtime'], [/postgres/, 'PostgreSQL database'], [/sshd/, 'SSH server (remote login)'], [/tmux/, 'tmux (keeps terminals running)'],
+  [/ttyd/, 'Web terminal (ttyd)'], [/^-?(ba|z)?sh\b|\/bash\b/, 'Terminal shell'], [/systemd-journald/, 'System log (journald)'], [/systemd-logind/, 'Login manager'], [/systemd-resolved/, 'Name lookup (DNS)'],
+  [/systemd-networkd/, 'Network manager'], [/systemd-udevd/, 'Device manager'], [/systemd --user|sd-pam/, 'Your login session'], [/\/sbin\/init|^\/lib\/systemd\/systemd$/, 'System start-up (init)'], [/cron/, 'Scheduled jobs (cron)'],
+  [/dbus-daemon/, 'Message bus (D-Bus)'], [/rsyslogd/, 'System log (rsyslog)'], [/agetty/, 'Console login'], [/python/, 'Python program'], [/\bnode\b/, 'Node.js program']]
+const whatIs = c => WHAT.find(([r]) => r.test(c))?.[1] || c.split(' ')[0].split('/').pop() || c
+function procTable(procs) {
+  const row = (cls, ...t) => el('div', { className: 'pr' + cls }, ...t.map(x => el('span', { textContent: x })))
+  const ps = procs.map(p => ({ ...p, bytes: resBytes(p.res) })).sort((a, b) => b.bytes - a.bytes)
+  const wrap = el('div', { className: 'pscroll' }, el('div', { className: 'procs' }, row(' h', 'RAM', 'CPU%', 'WHAT IT IS', 'PID', 'COMMAND'),
+    ...ps.map(p => row(p.cpu >= 50 ? ' busy' : '', p.bytes ? sizeOf(p.bytes) : p.res, p.cpu.toFixed(1), whatIs(p.cmd), p.pid, `${p.user === 'root' ? '[root] ' : ''}${p.cmd}`))))
+  const slide = el('input', { type: 'range', min: 0, max: 1000, value: 0, className: 'pslide', ariaLabel: 'Scroll the table sideways' })
+  slide.oninput = () => { wrap.scrollLeft = slide.value / 1000 * (wrap.scrollWidth - wrap.clientWidth) }
+  wrap.onscroll = () => { const m = wrap.scrollWidth - wrap.clientWidth; slide.value = m > 0 ? Math.round(1000 * wrap.scrollLeft / m) : 0 }
+  return el('div', { className: 'ptable' }, wrap, slide)
+}
 function monDraw(s) {
   const core = (n, p) => el('div', { className: 'core' }, el('span', { textContent: n }), pctBar(p), el('em', { textContent: Math.round(p) + '%' }))
   const row = (cls, ...t) => el('div', { className: 'pr' + cls, onclick: e => e.currentTarget.classList.toggle('open') }, ...t.map(x => el('span', { textContent: x })))
@@ -922,13 +942,13 @@ function monDraw(s) {
     kv('Memory', `${gb(s.mem.used)} / ${gb(s.mem.total)} GB`), pctBar(100 * s.mem.used / s.mem.total),
     s.swap.total ? kv('Swap', `${gb(s.swap.used)} / ${gb(s.swap.total)} GB`) : null,
     kv('Load', `${s.load.join('  ')}  ·  up ${d ? d + 'd ' : ''}${h}h`), kv('Tasks', s.tasks),
-    el('div', { className: 'procs' }, row(' h', 'PID', 'CPU%', 'MEM%', 'RES', 'COMMAND'),
-      ...s.procs.map(p => row(p.cpu >= 50 ? ' busy' : '', p.pid, p.cpu.toFixed(1), p.mem.toFixed(1), /^\d+$/.test(p.res) ? sizeOf(p.res * 1024) : p.res, `${p.user === 'root' ? '[root] ' : ''}${p.cmd}`)))]
+    el('p', { className: 'say', textContent: 'RAM (RES in top) is the memory a program holds right now. Biggest first. Slide the table, or use the bar under it, to read every column.' }),
+    procTable(s.procs)]
 }
 async function monSheet() {
   const box = el('div', { className: 'mon' }, el('p', { textContent: 'Reading the server…' })); sheet('Server', box)
   while (box.isConnected) {
-    if (!document.hidden) try { const s = await req('top'); if (box.isConnected) box.replaceChildren(...monDraw(s).filter(Boolean)) } catch (e) { box.replaceChildren(el('p', { textContent: e.message })) }
+    if (!document.hidden) try { const s = await req('top'); if (box.isConnected) { const x = box.querySelector('.pscroll')?.scrollLeft || 0; box.replaceChildren(...monDraw(s).filter(Boolean)); const w = box.querySelector('.pscroll'); if (w) { w.scrollLeft = x; w.onscroll() } } } catch (e) { box.replaceChildren(el('p', { textContent: e.message })) }
     await new Promise(r => setTimeout(r, 2000))
   }
 }
@@ -938,10 +958,24 @@ $('find').onclick = () => { if (id) return findSheet(); roomy.matches ? fold(fal
 // The drawer's tiles: server load every 3 s and plan usage every minute, while the drawer is on screen.
 let tilesOn = false, usageTry = 0
 const limitPct = (u, name) => u?.limits?.find(l => l.name === name)?.percent
+// Today's tokens (all chats) on a chip in the message bar. The phone asks at most every 5 minutes while you use it.
+var tokTry = 0      // var: paint() can run before this line during start-up
+async function loadTokens(age = 5 * 60e3) {
+  if (!up || Date.now() - Math.max(tokTry, store.get('tokens', null)?.at || 0) < age) return
+  tokTry = Date.now(); try { store.set('tokens', { at: Date.now(), days: await req('tokens') }); tokChip(); useTile() } catch {}
+}
+const tokN = n => n >= 1e8 ? Math.round(n / 1e6) + 'M' : num(n)
+function tokChip() {
+  const t = store.get('tokens', null)?.days?.at(-1), n = t?.day === today() ? (t.fresh || 0) + (t.cached || 0) : 0
+  $('tok').hidden = !n; if (!n) return
+  $('tok').lastElementChild.textContent = tokN(n); $('tok').title = `Tokens used today: ${n.toLocaleString()} (${usd(t.usd)} at API prices)`
+  if ($('model').scrollWidth > $('model').clientWidth + 1) $('tok').hidden = true   // never at the cost of cutting the model's name
+}
+$('tok').onclick = () => usageSheet(); addEventListener('resize', () => tokChip())
 function useTile() {
   const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models')
   $('use').lastElementChild.textContent = u ? (h == null && w == null ? 'No limits now' : [h != null ? `5 h ${Math.round(h)}%` : '', w != null ? `Week ${Math.round(w)}%` : ''].filter(Boolean).join('\n')) : '…'
-  const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${usd(t.usd)}`
+  const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${usd(t.usd)} · ◇${tokN((t.fresh || 0) + (t.cached || 0))}`
   $('use').classList.toggle('hot', Math.max(h || 0, w || 0) >= 80)
 }
 async function tiles() {
@@ -949,9 +983,9 @@ async function tiles() {
   try {
     while (document.body.classList.contains('side') || (roomy.matches && !document.documentElement.classList.contains('slim'))) {   // the drawer is on screen
       if (!document.hidden && up) {
-        try { const s = await req('top'), m = 100 * s.mem.used / s.mem.total; $('mon').lastElementChild.textContent = `CPU ${Math.round(s.cpu)}%\nRAM ${Math.round(m)}%`; $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
+        try { const s = await req('load'), m = 100 * s.mem.used / s.mem.total; $('mon').lastElementChild.textContent = `CPU ${Math.round(s.cpu)}%\nRAM ${Math.round(m)}%`; $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
         if (Date.now() - Math.max(usageTry, store.get('usage', null)?.at || 0) > 60e3) { usageTry = Date.now(); try { const u = await req('usage', { cwd }); store.set('usage', { at: Date.now(), limits: u.limits }) } catch {} }
-        if (Date.now() - (store.get('tokens', null)?.at || 0) > 60e3) try { store.set('tokens', { at: Date.now(), days: await req('tokens') }) } catch {}
+        await loadTokens(60e3)
         useTile(); bell()
       }
       await new Promise(r => setTimeout(r, 3000))
@@ -1117,6 +1151,7 @@ function paintWork() {
 }
 setInterval(() => { if (!$('work').hidden) paintWork() }, 1000)   // the clock in the working line
 function paint() {
+  loadTokens(); queueMicrotask(tokChip)
   queueMicrotask(suggest); queueMicrotask(ctxChip)   // after this script has finished loading
   const has = T.value.trim() || pics.length || files.length
   document.querySelector('main>header').classList.toggle('chat', !!id)
@@ -1197,7 +1232,7 @@ $('ctx').onclick = contextSheet
 
 // Start last, so every function and value above is defined.
 if (vv) fit()
-hello(); paint(); foot(); bell(); useTile(); if (roomy.matches) tiles()
+hello(); paint(); foot(); bell(); useTile(); tokChip(); if (roomy.matches) tiles()
 const h = location.hash.slice(1); if (h) openChat(h, false); else { T.value = store.get('draft.new', ''); grow(); paint() }
 connect()
 if (wide.matches && filesPos() !== 'popup' && store.get('filesOpen', false)) { const go = setInterval(() => { if (up) { clearInterval(go); openFiles() } }, 100) }

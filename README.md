@@ -71,6 +71,8 @@ Options (environment variables):
 
 - **Home** shows four groups: chats that need an answer, chats at work, plan usage, and recent chats and folders. Tap "Pocket" in the chat list to go back to Home.
 - **Chat list (drawer)**:
+  - **Server** (tap the tile): processes by RAM, biggest first. RAM is RES in `top`: the memory a program holds right now. "What it is" names each one in plain words (worked out on the phone). The table slides sideways; the bar under it does the same.
+  - **Tokens today**: a ◇ chip in the message bar shows today's tokens over all chats (tap for Account and usage). It hides on screens too narrow for it; the Usage tile shows the same number next to today's cost.
   - The ☰ button opens it.
   - On a laptop, ☰ or Ctrl+B folds it.
   - At the top are three live tiles: **Alerts**, **Server** (CPU, memory, disk) and **Usage** (plan limits). They refresh every 3 seconds while the drawer is open.

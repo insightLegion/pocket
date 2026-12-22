@@ -57,6 +57,7 @@ export async function download(req, res) {
 }
 
 export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, history, openElsewhere, pushList, probe }) {
+  let lastCpu = null
   const need = id => { if (!UUID.test(id)) throw new Error('Open a chat first'); return id }
   const cwdOf = async id => lives.get(id)?.cwd || (await getSessionInfo(id))?.cwd || HOME
 
@@ -198,10 +199,17 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       const seen = new Set(), r = list.sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(t => !seen.has(t) && seen.add(t)).slice(0, 1500)
       return r                      // the phone keeps the list (30 minutes); the server keeps nothing
     },
+    // The drawer tile: CPU since the last call and memory, from /proc only (no process started, no wait).
+    load() {
+      const v = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).slice(1).map(Number), now = [v[3] + v[4], v.reduce((x, y) => x + y, 0)]
+      const was = lastCpu; lastCpu = now; const d = was ? now[1] - was[1] : 0
+      const mem = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').filter(Boolean).map(l => [l.split(':')[0], parseInt(l.split(':')[1]) * 1024]))
+      return { cpu: d > 0 ? Math.max(0, Math.min(100, 100 * (1 - (now[0] - was[0]) / d))) : 0, mem: { total: mem.MemTotal, used: mem.MemTotal - mem.MemAvailable } }
+    },
     // Server monitor, like htop: CPU per core and memory from /proc, processes from top's second (instant) frame.
     async top() {
       const cpu = () => fs.readFileSync('/proc/stat', 'utf8').split('\n').filter(l => /^cpu\d* /.test(l)).map(l => { const v = l.trim().split(/\s+/).slice(1).map(Number); return [v[3] + v[4], v.reduce((x, y) => x + y, 0)] })
-      const a = cpu(), { out } = await run('top', ['-bn2', '-d0.5', '-w512', '-c', '-o', '%CPU']), b = cpu()
+      const a = cpu(), { out } = await run('top', ['-bn2', '-d0.5', '-w512', '-c', '-o', '%MEM']), b = cpu()
       const cpus = b.map(([idle, all], i) => { const d = all - a[i][1]; return d > 0 ? Math.max(0, Math.min(100, 100 * (1 - (idle - a[i][0]) / d))) : 0 })
       const mem = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').filter(Boolean).map(l => [l.split(':')[0], parseInt(l.split(':')[1]) * 1024]))
       const frame = out.slice(out.lastIndexOf('top - ')).split('\n'), h = frame.findIndex(l => /^\s*PID\s+USER/.test(l))
