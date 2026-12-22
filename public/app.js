@@ -983,7 +983,7 @@ async function tiles() {
   try {
     while (document.body.classList.contains('side') || (roomy.matches && !document.documentElement.classList.contains('slim'))) {   // the drawer is on screen
       if (!document.hidden && up) {
-        try { const s = await req('load'), m = 100 * s.mem.used / s.mem.total; $('mon').lastElementChild.textContent = `CPU ${Math.round(s.cpu)}%\nRAM ${Math.round(m)}%`; $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
+        try { const s = await req('load').catch(() => req('top')), m = 100 * s.mem.used / s.mem.total; $('mon').lastElementChild.textContent = `CPU ${Math.round(s.cpu)}%\nRAM ${Math.round(m)}%`; $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
         if (Date.now() - Math.max(usageTry, store.get('usage', null)?.at || 0) > 60e3) { usageTry = Date.now(); try { const u = await req('usage', { cwd }); store.set('usage', { at: Date.now(), limits: u.limits }) } catch {} }
         await loadTokens(60e3)
         useTile(); bell()
@@ -1175,7 +1175,7 @@ const fit = () => { if (vv.scale > 1.01) return; const k = vk?.overlaysContent ?
 // Chrome on Android can measure its keyboard (VirtualKeyboard API): the page then ends exactly at the keyboard's top.
 // If it reports nothing while a text field has focus, give the resizing back to the browser.
 if (vk) { vk.overlaysContent = true; vk.addEventListener('geometrychange', fit); document.addEventListener('focusin', e => { if (touch.matches && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) setTimeout(() => { if (vk.overlaysContent && document.activeElement === e.target && !vk.boundingRect.height) { vk.overlaysContent = false; fit() } }, 900) }) }
-if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); for (const e of ['focusin', 'focusout']) document.addEventListener(e, () => setTimeout(fit, 350)) }   // the keyboard takes a moment to open
+if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); for (const e of ['focusin', 'focusout', 'close']) document.addEventListener(e, () => { setTimeout(fit, 350); setTimeout(fit, 900) }, true) }   // the keyboard takes a moment to open or close; 'close': a sheet (photo view) shut while it moved
 
 $('log').addEventListener('click', e => { const a = e.target.closest('.md code'); if (a && !a.closest('pre') && /^[~.\w/-]*[\w-]+\.\w{1,8}(:\d+)?$/.test(a.textContent) && !getSelection().toString()) fileSheet(a.textContent.replace(/:\d+$/, ''), true) })
 window.pocketStarted = true

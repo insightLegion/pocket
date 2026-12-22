@@ -356,4 +356,5 @@ html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24
 .pslide{display:block;width:calc(100% - 2 * var(--i));margin:8px var(--i) 12px;accent-color:var(--acc)}
 /* Tokens today: a small chip like the others, with a diamond. */
 #tok{display:inline-flex;align-items:center;gap:2px}#box .row #tok{padding:0 7px}#tok[hidden]{display:none}#tok svg{width:11px;height:11px;stroke-width:2.2}
+@media(max-width:380px){#box .row #tok{padding:0 4px;gap:1px}#tok svg{width:9px;height:9px}}
 #box .row .sp{display:none}   /* Send already sits at the right (margin-left:auto); the spacer only added a gap */
