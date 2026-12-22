@@ -48,17 +48,18 @@
 
   // Every colour of the page, for a colour theme. own: with the colours the user picked.
   function palette(key, own = true) {
-    const glass = get('style', 'claude') === 'r1ytm', t = get('theme', 'auto'), dark = glass || (t === 'auto' ? sys.matches : t === 'dark'), oled = dark && get('oled', false)
+    const style = get('style', 'claude'), glass = style === 'r1ytm', gpt = style === 'gpt', t = get('theme', 'auto'), dark = glass || gpt || (t === 'auto' ? sys.matches : t === 'dark'), oled = dark && get('oled', false)
     key = key || get('colour', null) || (glass ? 'coral' : 'clay')
     const [name, light, bright, tint0, base0, glow0] = COLOURS[key] || COLOURS.clay, c = own ? get('colors', {}) : {}
-    const accent = ok(c.accent) ? c.accent : dark ? bright : light, tint = ok(c.tint) ? c.tint : tint0
-    const p = { key, name, glass, dark, oled, accent, on: lum(accent) > .19 ? '#141013' : '#fff', custom: c }
-    p.text = ok(c.text) ? c.text : glass ? '#f5f5f7' : dark ? '#f3f1ea' : '#1f1e1c'
+    const accent = ok(c.accent) ? c.accent : gpt ? '#ffffff' : dark ? bright : light, tint = ok(c.tint) ? c.tint : tint0
+    const p = { key, name, glass, gpt, dark, oled, accent, on: lum(accent) > .19 ? '#141013' : '#fff', custom: c }
+    p.text = ok(c.text) ? c.text : gpt ? '#ececec' : glass ? '#f5f5f7' : dark ? '#f3f1ea' : '#1f1e1c'
     if (glass) {
       p.base = oled ? '#000000' : ok(c.base) ? c.base : base0; p.glow = oled ? [] : glow0; p.tint = ok(c.tint) ? c.tint : '#282828'
       p.bg = p.base; p.card = mix(p.tint, 60, 'transparent'); p.user = 'rgb(255 255 255/.1)'
     } else {
       const S = oled ? { bg: '#000000', side: '#000000', card: '#0f0f0e', user: '#1b1b19', line: '#2e2d2a' }
+        : gpt ? { bg: '#212121', side: '#171717', card: '#2f2f2f', user: '#303030', line: '#3d3d3d' }   // the ChatGPT look: neutral greys, white accent, no tint
         : tint ? (dark ? { bg: mix(tint, 9, '#1f1f21'), side: mix(tint, 8, '#18181a'), card: mix(tint, 10, '#2a2a2d'), user: mix(tint, 9, '#121214'), line: mix(tint, 16, '#434348') }
           : { bg: mix(tint, 4, '#fcfcfc'), side: mix(tint, 8, '#f6f6f6'), card: mix(tint, 1, '#fff'), user: mix(tint, 13, '#efefef'), line: mix(tint, 16, '#dcdcdc') })
         : dark ? { bg: '#262624', side: '#1f1e1d', card: '#30302e', user: '#171716', line: '#45443f' } : { bg: '#faf9f5', side: '#f2f0e8', card: '#ffffff', user: '#ece9de', line: '#dedbd0' }
@@ -71,7 +72,7 @@
   const status = { ui: '', read: '', code: '' }, links = {}, faces = {}
   const tell = () => dispatchEvent(new Event('pocket-look'))
   const installed = n => { const c = document.createElement('canvas').getContext('2d'), t = 'mmmmmmmmmlli1WQ@#&'; return ['monospace', 'serif', 'sans-serif'].some(b => { c.font = `72px ${b}`; const w = c.measureText(t).width; c.font = `72px "${n}", ${b}`; return c.measureText(t).width !== w }) }
-  const fontDefaults = glass => ({ ui: MONO, read: UI, code: MONO })
+  const fontDefaults = gpt => ({ ui: gpt ? UI : MONO, read: UI, code: MONO })
   function family(slot, f, def) {
     const name = String(f?.name || '').replace(/["\\]/g, '').trim()
     if (links[slot] && (f?.kind !== 'google' || links[slot].dataset.name !== name)) { links[slot].remove(); delete links[slot] }
@@ -136,11 +137,11 @@
       const g = { ...GLASS, ...get('glass', {}) }
       Object.assign(v, { '--base': p.base, '--gt': p.tint, '--ga': g.alpha + '%', '--gb': g.blur + 'px', '--gs': g.sat + '%', '--gr': g.rim + '%', '--R': g.radius + 'px' })
     } else for (const k of ['bg', 'side', 'card', 'user', 'line']) v['--' + k] = p[k]
-    const fs = get('fonts', {}), d = fontDefaults(p.glass)
+    const fs = get('fonts', {}), d = fontDefaults(p.gpt)
     for (const [slot, css] of [['ui', '--sans'], ['read', '--serif'], ['code', '--mono']]) v[css] = family(slot, fs[slot], d[slot])
     for (const k of VARS) r.style.removeProperty(k)
     for (const k in v) r.style.setProperty(k, v[k])
-    r.dataset.theme = p.oled ? 'oled' : p.dark ? 'dark' : 'light'; r.dataset.style = p.glass ? 'r1ytm' : 'claude'
+    r.dataset.theme = p.oled ? 'oled' : p.dark ? 'dark' : 'light'; r.dataset.style = p.glass ? 'r1ytm' : p.gpt ? 'gpt' : 'claude'
     r.classList.toggle('focus', get('focus', false)); r.classList.toggle('still', still()); r.classList.toggle('centre', get('centre', false)); r.classList.toggle('compact', get('compact', true)); r.classList.toggle('camrow', get('camrow', true)); r.classList.toggle('slim', get('slim', false)); r.classList.toggle('nopin', get('pinPrompt', false) === false)
     document.querySelector('meta[name=theme-color]').content = p.oled ? '#000000' : ok(p.base) ? p.base : p.dark ? '#262624' : '#faf9f5'
     if (p.glass) applyBg(p)

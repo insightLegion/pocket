@@ -535,6 +535,9 @@ function preview(key) {
   const go = el('i', { className: 'go' }); go.style.background = p.accent; bar.append(go)
   return v
 }
+// The three designs. The same choice shows in Themes and in Layout.
+const designLine = () => line('Design', { claude: 'Claude’s own look: warm, solid panels', r1ytm: 'Dark frosted glass over a soft glow', gpt: 'Like the ChatGPT app: neutral greys, pill shapes' }[store.get('style', 'claude')] || '',
+  segment('Design', [['claude', 'Claude'], ['r1ytm', 'Glass'], ['gpt', 'ChatGPT']], () => store.get('style', 'claude'), v => { store.set('colour', null); look('style', v, true) }))
 function themesPage() {
   const glass = isGlass(), cur = LOOK.palette().key, tiles = el('div', { className: 'tiles' })
   for (const [k, [n]] of Object.entries(LOOK.COLOURS)) {
@@ -548,8 +551,8 @@ function themesPage() {
     inp.oninput = () => { store.set('colors', { ...store.get('colors', {}), [k]: inp.value }); applyTheme(); undo.style.visibility = '' }
     return line(n, d, el('div', { className: 'cols' }, undo, inp))
   }
-  return [card(line('Design', glass ? 'Dark glass, as in r1ytm' : 'Claude’s own look', segment('Design', [['claude', 'Claude'], ['r1ytm', 'r1ytm']], () => store.get('style', 'claude'), v => { store.set('colour', null); look('style', v, true) })),
-      glass ? null : line('Brightness', '', segment('Brightness', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], () => store.get('theme', 'auto'), v => look('theme', v, true))),
+  return [card(designLine(),
+      glass || store.get('style', 'claude') === 'gpt' ? null : line('Brightness', '', segment('Brightness', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], () => store.get('theme', 'auto'), v => look('theme', v, true))),
       flip('Pure black', 'For OLED screens. Used whenever the page is dark', () => store.get('oled', false), v => look('oled', v, true))),
     h3('Colour themes'), card(tiles),
     h3('Your colours'), card(colour('accent', 'Accent', 'Buttons, links and the effort bar'), colour('text', 'Text', ''), colour('tint', glass ? 'Glass tint' : 'Surfaces', glass ? 'The colour of the glass' : 'Mixed into the panels'), colour('base', 'Page', glass ? 'Under the glows. Background settings can replace it' : ''))]
@@ -610,7 +613,7 @@ function bgPage() {
 }
 function layoutPage() {
   const set = (k, v) => { store.set(k, v); applyTheme() }
-  return [h3('Files'), card(line('Position', '', segment('Where files open', [['left', 'Left'], ['right', 'Right'], ['popup', 'Popup']], filesPos, v => { const was = filesOn; if (was) showFiles(false); store.set('filesPos', v); document.body.dataset.files = v; if (was && v !== 'popup') openFiles() })), flip('Hidden files', 'Names that start with a dot', () => store.get('hidden', false), v => { store.set('hidden', v); if (filesOn) filesSheet(filesAt) })),
+  return [card(designLine()), h3('Files'), card(line('Position', '', segment('Where files open', [['left', 'Left'], ['right', 'Right'], ['popup', 'Popup']], filesPos, v => { const was = filesOn; if (was) showFiles(false); store.set('filesPos', v); document.body.dataset.files = v; if (was && v !== 'popup') openFiles() })), flip('Hidden files', 'Names that start with a dot', () => store.get('hidden', false), v => { store.set('hidden', v); if (filesOn) filesSheet(filesAt) })),
     h3('Screen'), card(flip('Full screen', matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement ? 'The installed app is already full screen, so this does nothing here' : 'Hides the notification bar from your first tap after Pocket opens. Adding a photo brings the bar back. For full screen with no notice, remove Pocket from the home screen and install it again', () => store.get('full', false), v => { store.set('full', v); v ? goFull() : document.fullscreenElement && document.exitFullscreen().catch(() => {}) }), flip('Compact', 'Smaller text and tighter edges, so more fits on the screen', () => store.get('compact', true), v => set('compact', v)), flip('Top bar in the camera row', 'In the installed app (full screen), the top bar sits level with the front camera', () => store.get('camrow', true), v => set('camrow', v))),
     h3('Chat'), card(flip('Hide the chat list', 'On a laptop. Ctrl+B does the same', () => store.get('slim', false), v => set('slim', v)), flip('Always centre the message bar', 'Keeps it in the middle of the screen when sidebars are open', () => store.get('centre', false), v => set('centre', v)), flip('Keep the prompt in view', 'The prompt being answered stays at the top while you scroll', () => store.get('pinPrompt', false), v => { set('pinPrompt', v); pin() }), flip('Focus view', 'Hide thinking and tool steps', () => store.get('focus', false), v => set('focus', v)),
       line('Animations', '', segment('Animations', [['auto', 'System'], ['on', 'On'], ['off', 'Off']], () => store.get('motion', 'auto'), v => set('motion', v)))),

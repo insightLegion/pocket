@@ -358,7 +358,21 @@ html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24
 #tok{display:inline-flex;align-items:center;gap:2px}#box .row #tok{padding:0 7px}#tok[hidden]{display:none}#tok svg{width:11px;height:11px;stroke-width:2.2}
 @media(max-width:440px){#box .row #tok{padding:0 4px;gap:1px}#tok svg{width:9px;height:9px}}#box .row #tok.bare{padding:0 3px}#tok.bare svg{display:none}
 #box .row .sp{display:none}   /* Send already sits at the right (margin-left:auto); the spacer only added a gap */
-/* glass (r1ytm): a rim lit from above and a faint sheen on the frosted panels; the header is a glass bar the chat scrolls under */
-[data-style=r1ytm] :is(#box,.card,#down,#sug,#jobs,.hcard,.hact,.where){border-color:rgb(255 255 255/.14);background-image:linear-gradient(160deg,rgb(255 255 255/.07),transparent 45%);box-shadow:0 10px 34px rgb(0 0 0/.3),inset 0 1px 0 color-mix(in srgb,#fff calc(var(--gr,8%)*3),transparent),inset 0 -1px 0 rgb(255 255 255/.04)}
-[data-style=r1ytm] main>header{position:absolute;top:0;left:0;right:0;margin-inline:auto;z-index:4;background:color-mix(in srgb,var(--gt,#282828) var(--ga,50%),transparent) linear-gradient(180deg,rgb(255 255 255/.05),transparent);border-bottom:1px solid var(--line);-webkit-backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));box-shadow:0 6px 24px rgb(0 0 0/.22)}
+/* Glass design (r1ytm), calm: one frost for every panel, a thin edge, one lit line on top, and a quieter glow behind. The header is a glass bar the chat scrolls under. */
+[data-style=r1ytm] #bg{filter:saturate(.7) brightness(.8)}
+[data-style=r1ytm] :is(#box,.card,#down,#sug,#jobs,.hcard,.hact,.where){border-color:rgb(255 255 255/.1);box-shadow:0 6px 24px rgb(0 0 0/.24),inset 0 1px 0 color-mix(in srgb,#fff calc(var(--gr,8%)*2),transparent)}
+[data-style=r1ytm] main>header{position:absolute;top:0;left:0;right:0;margin-inline:auto;z-index:4;background:color-mix(in srgb,var(--gt,#282828) var(--ga,50%),transparent);border-bottom:1px solid rgb(255 255 255/.08);-webkit-backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%))}
 [data-style=r1ytm] #scroll{padding-top:calc(var(--top) + 62px)}[data-style=r1ytm] .user{top:calc(var(--top) + 56px)}
+[data-style=r1ytm] #box{border-radius:24px}[data-style=r1ytm] .go{border-radius:50%}
+
+/* ChatGPT design (gpt): neutral greys, no borders on panels, a pill message box, round buttons, white send button */
+:root[data-style=gpt]{--R:28px;--r:22px;--s:14px;--ink:#ececec;--dim:#a4a4a4;--pop:#2a2a2a}
+[data-style=gpt] #box{border:0;border-radius:28px;padding:8px 10px;box-shadow:0 2px 14px rgb(0 0 0/.28)}[data-style=gpt] #box:has(#text:focus){border:0}
+[data-style=gpt] .go{border-radius:50%}[data-style=gpt] #stop{background:#fff;color:#111}
+[data-style=gpt] #box .row .chip{background:none;border:1px solid var(--line)}
+[data-style=gpt] header .ic{border-radius:50%}[data-style=gpt] header #title b{font-weight:600}
+[data-style=gpt] footer{background:linear-gradient(transparent,var(--bg) 26px)}
+[data-style=gpt] .user{border-radius:22px;padding:10px 16px}
+[data-style=gpt] :is(.hcard,.hact,.where,.card){border-color:transparent;background:var(--card)}[data-style=gpt] .hact{border-radius:999px}
+[data-style=gpt] #new{border-radius:999px}[data-style=gpt] pre{border-color:transparent;background:#171717}
+[data-style=gpt] dialog{border:1px solid var(--line)}
