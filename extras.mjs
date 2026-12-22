@@ -33,11 +33,15 @@ export function save() { fs.mkdirSync(STATE, { recursive: true, mode: 0o700 }); 
 // ---------- downloads ----------
 // The page asks for a ticket over its websocket, then the browser fetches dl/<ticket>/<name>. No ticket, no file.
 const tickets = new Map()
+// Pictures the file browser may show in place. No SVG: opened on its own it could run script on Pocket's address.
+const PICS = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon' }
+export const isPic = f => !!PICS[path.extname(f).toLowerCase()]
 export async function download(req, res) {
   const t = tickets.get(req.url.split('/')[2]), fail = (code, text) => { if (!res.headersSent) res.writeHead(code, { 'content-type': 'text/plain' }); res.end(text) }
   if (!t || t.until < Date.now()) return fail(404, 'This download link has expired. Start the download again in Pocket.')
   const name = path.basename(t.path) + (t.dir ? '.zip' : '')
-  const head = { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }
+  const pic = t.view && PICS[path.extname(t.path).toLowerCase()]
+  const head = pic ? { 'content-type': pic, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=600' } : { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }
   if (t.dir) {
     const z = spawn('zip', ['-r', '-q', '-y', '-', './' + path.basename(t.path)], { cwd: path.dirname(t.path), stdio: ['ignore', 'pipe', 'pipe'] }); let err = ''
     z.stderr.on('data', d => { err = (err + d).slice(-500) }); z.on('error', e => fail(500, e.message))
@@ -114,13 +118,13 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       rows.sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' }))
       return { path: dir, up: dir === '/' ? null : path.dirname(dir), home: HOME, rows: rows.slice(0, 1000), more: Math.max(0, all.length - 1000) }
     },
-    async ticket({ path: p }) {
+    async ticket({ path: p, view }) {
       if (!path.isAbsolute(String(p))) throw new Error('Bad path')
       const st = await fsp.stat(p).catch(() => null); if (!st) throw new Error('It is no longer there')
       if (!st.isFile() && !st.isDirectory() || p === '/') throw new Error('This cannot be downloaded')
       await fsp.access(p, fs.constants.R_OK).catch(() => { throw new Error('You do not have permission to read this') })
       for (const [k, t] of tickets) if (t.until < Date.now()) tickets.delete(k)
-      const id = randomUUID(); tickets.set(id, { path: path.resolve(p), dir: st.isDirectory(), until: Date.now() + 10 * 60e3 })
+      const id = randomUUID(); tickets.set(id, { path: path.resolve(p), dir: st.isDirectory(), view: !!view && st.isFile() && isPic(p), until: Date.now() + 10 * 60e3 })
       return `dl/${id}/${encodeURIComponent(path.basename(p) + (st.isDirectory() ? '.zip' : ''))}`
     },
     // Deletes a file or a whole folder for good (no bin). Never /, a top-level folder, or your home folder or a folder above it.
