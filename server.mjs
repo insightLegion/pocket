@@ -34,7 +34,6 @@ const FILES = {
   '/app.js': [path.join(HERE, 'public/app.js'), 'text/javascript; charset=utf-8'],
   '/app.css': [path.join(HERE, 'public/app.css'), 'text/css; charset=utf-8'],
   '/theme.js': [path.join(HERE, 'public/theme.js'), 'text/javascript; charset=utf-8'],
-  '/kb.js': [path.join(HERE, 'public/kb.js'), 'text/javascript; charset=utf-8'],
   '/katex.js': [nm('katex/dist/katex.mjs'), 'text/javascript; charset=utf-8'],
   '/hljs.js': [nm('@highlightjs/cdn-assets/es/highlight.min.js'), 'text/javascript; charset=utf-8'],
   '/sw.js': [path.join(HERE, 'public/sw.js'), 'text/javascript; charset=utf-8'],
@@ -46,7 +45,7 @@ const FILES = {
 // img-src has no remote hosts: text Claude repeats from a web page must not be able to call out.
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 // Each release gets its own script addresses, so an old cached script can never run with a new page.
-const version = () => ['index.html', 'app.js', 'app.css', 'theme.js', 'kb.js'].reduce((h, f) => h.update(fs.readFileSync(path.join(HERE, 'public', f))), createHash('sha256')).digest('hex').slice(0, 12)
+const version = () => ['index.html', 'app.js', 'app.css', 'theme.js'].reduce((h, f) => h.update(fs.readFileSync(path.join(HERE, 'public', f))), createHash('sha256')).digest('hex').slice(0, 12)
 let VERSION = version(), versionTimer
 // A changed page file gets a new version at once, and open pages are told, so they reload (an installed app has no reload button).
 fs.watch(path.join(HERE, 'public'), () => { clearTimeout(versionTimer); versionTimer = setTimeout(() => { let v; try { v = version() } catch { return } if (v === VERSION) return; VERSION = v; for (const c of clients) c.tx({ t: 'version', v }) }, 500) })
@@ -58,7 +57,7 @@ const server = http.createServer((req, res) => {
   if (!f) { res.writeHead(404).end('not found'); return }
   fs.readFile(f[0], (e, body) => {
     if (e) { res.writeHead(500).end(); return }
-    const page = f[0].endsWith('index.html'); if (page) body = String(body).replace(/(src|href)="(app\.js|app\.css|theme\.js|kb\.js)"/g, `$1="$2?v=${VERSION}"`)
+    const page = f[0].endsWith('index.html'); if (page) body = String(body).replace(/(src|href)="(app\.js|app\.css|theme\.js)"/g, `$1="$2?v=${VERSION}"`)
     res.writeHead(200, { 'content-type': f[1], 'cache-control': page ? 'no-store' : f[1] === 'font/woff2' ? 'private, max-age=2592000' : 'no-cache', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
     res.end(body)
   })

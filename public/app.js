@@ -1179,6 +1179,17 @@ if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); f
 
 $('log').addEventListener('click', e => { const a = e.target.closest('.md code'); if (a && !a.closest('pre') && /^[~.\w/-]*[\w-]+\.\w{1,8}(:\d+)?$/.test(a.textContent) && !getSelection().toString()) fileSheet(a.textContent.replace(/:\d+$/, ''), true) })
 window.pocketStarted = true
+// TEMPORARY (remove after the keyboard gap is fixed): records what this phone reports about its keyboard, so the fix uses real numbers.
+// Writes at most 8 small files into ~/temp-use/temp/kbdiag, one per keyboard opening or photo change, through the existing upload call.
+{ let left = 8, last = '', t = 0
+  const snap = why => { const r = e => { const b = e?.getBoundingClientRect(); return b ? [Math.round(b.top), Math.round(b.bottom)] : null }, k = vk?.boundingRect
+    return { why, at: new Date().toISOString(), inner: [innerWidth, innerHeight], outer: [outerWidth, outerHeight], screen: [screen.width, screen.height, screen.availHeight], dpr: devicePixelRatio,
+      vv: [vv?.width, vv?.height, vv?.offsetTop, vv?.pageTop, vv?.scale], vk: k ? [k.x, k.y, k.width, k.height] : null, overlays: vk?.overlaysContent, vh: document.documentElement.style.getPropertyValue('--vh'), kbVar: document.documentElement.style.getPropertyValue('--kb'),
+      cls: document.documentElement.className, dm: ['fullscreen', 'standalone', 'browser'].find(m => matchMedia(`(display-mode:${m})`).matches), fsEl: !!document.fullscreenElement, active: document.activeElement?.id || document.activeElement?.tagName,
+      client: [document.documentElement.clientWidth, document.documentElement.clientHeight], main: r(document.querySelector('main')), footer: r(document.querySelector('footer')), box: r($('box')), pics: pics.length, sheet: $('sheet').open, scrollY, zoom: document.documentElement.style.zoom } }
+  const rec = why => { clearTimeout(t); t = setTimeout(async () => { if (!left || !up || !document.documentElement.classList.contains('kb')) return; const s = snap(why), key = JSON.stringify([s.inner, s.vk, s.vv, s.main, s.box, s.pics]); if (key === last) return; last = key; left--
+    try { await req('putFile', { dir: '~/temp-use/temp/kbdiag', name: 'kb.json', data: btoa(JSON.stringify(s)) }) } catch {} }, 1200) }
+  vk?.addEventListener('geometrychange', () => rec('geometry')); vv?.addEventListener('resize', () => rec('vv')); document.addEventListener('focusin', () => rec('focus')); document.addEventListener('close', () => rec('sheet closed'), true); new MutationObserver(() => rec('pics')).observe($('pics'), { childList: true }) }
 // Full screen (Settings, Layout): browsers allow it only from a tap, so after opening or leaving it, the next tap enters it again.
 // The phone's picker and a full-screen request in the same tap fight, and the picker loses: leave full screen first, come back on a later tap.
 let picking = 0
