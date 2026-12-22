@@ -18,7 +18,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const HOME = os.homedir()
 const CLAUDE = process.env.CLAUDE_BIN || path.join(HOME, '.local/bin/claude')
 const CONFIG = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude')
-const IDLE_MS = 30 * 60e3
+const IDLE_MS = 5 * 60e3          // an idle chat is a ~400 MB Claude Code process: unload it soon; the next message resumes it
+// After the heavy moments (a full transcript read, a chat unloading) give memory back at once instead of when V8 gets to it.
+let tidyT; export const tidy = () => { clearTimeout(tidyT); tidyT = setTimeout(() => globalThis.gc?.(), 2000).unref() }
 const MODES = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -141,12 +143,12 @@ async function history(id) {
   let h = hist.get(id)
   if (h?.f === f) try { if (grow(h)) { hist.delete(id); hist.set(id, h); return h.items } } catch {}
   const size = fs.statSync(f).size, back = Math.max(0, size - (8 << 20))     // the chain's end, read from the last 8 MB
-  if (hist.has(id)) console.warn('history: full read of', id)   // a rewind or a compact
+  if (hist.has(id)) { console.warn('history: full read of', id); tidy() }   // a rewind or a compact
   h = { f, pos: size, last: null, recent: [] }
   lines(f, back, (buf, a, b) => { if (buf.compare(CHAIN, 0, CHAIN.length, a, a + CHAIN.length) === 0) try { const j = JSON.parse(buf.toString('utf8', a, b)); if (!j.isSidechain) { h.last = j.uuid; h.recent.push(j.uuid); if (h.recent.length > 50) h.recent.shift() } } catch {} })
   h.items = (await getSessionMessages(id)).flatMap(toItems); h.seen = new Set(h.items.slice(-300).map(i => i.u))
   try { grow(h) } catch {}                                  // lines written while the SDK read
-  hist.delete(id); hist.set(id, h); if (hist.size > 3) hist.delete(hist.keys().next().value)
+  hist.delete(id); hist.set(id, h); if (hist.size > 1) hist.delete(hist.keys().next().value)
   return h.items
 }
 
@@ -451,6 +453,7 @@ class Live {
     this.id = id; lives.set(id, this)
   }
   close() {
+    tidy()
     if (this.closed) return
     this.closed = true; this.busy = false; this.partial = null; this.tasks = 0
     for (const j of this.jobs.values()) if (j.status === 'running') { j.status = 'stopped'; j.ended = Date.now() }

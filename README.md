@@ -63,7 +63,7 @@ Options (environment variables):
 | `public/app.js`, `app.css`, `index.html`, `theme.js` | The page |
 
 - Chats run in the service, not in the page. Closing Pocket changes nothing.
-- The service unloads a chat after 30 minutes when nothing runs, waits or is scheduled (`needed` in `server.mjs`). A new message resumes it.
+- The service unloads a chat after 5 minutes when nothing runs, waits or is scheduled (`needed` in `server.mjs`). A new message resumes it.
 - Chats that are open in VS Code show live. The server reads their transcript and sends only the new steps (`follow` in `server.mjs`).
 - Messages sent while Claude works are "mid-turn" messages. The page shows them in place and does not restart the turn timer for them.
 
@@ -224,9 +224,9 @@ POCKET_STATE=/tmp/pocket-test-state PORT=8124 CLAUDE_BIN=$HOME/.local/bin/claude
 
 - The server reads a chat's transcript once with the SDK, then reads only the new lines (`history` in `server.mjs`). A long chat's transcript can be hundreds of MB, and the old way read it all again at each new step.
 - A full read happens again only after a rewind or a compact. The log then shows "history: full read of <id>".
-- Only the 3 most recent chats are kept in memory.
+- Only the open chat's transcript is kept in memory. Your earlier prompts (for autosuggest) are kept on the phone and fetched at most every 30 minutes.
 - The token count reads only new bytes of each transcript, 16 MB at a time.
-- The service runs Node with `--optimize-for-size --max-semi-space-size=1` and `MALLOC_ARENA_MAX=2`. It uses about 90 MB idle.
+- The service runs Node with `--optimize-for-size --max-semi-space-size=1 --expose-gc` and `MALLOC_ARENA_MAX=2`. After a full transcript read, a chat unloading and a cost scan it frees memory at once (`tidy` in `server.mjs`). It uses about 90 MB idle.
 - The service's memory figure in systemd also counts the kernel's file cache of the transcripts. The kernel frees this cache when it needs memory.
 
 ## Tests

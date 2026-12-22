@@ -341,7 +341,12 @@ main>header:not(.chat) #find{display:none}
 html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24px)}
 
 /* The message bar's chips never cut off: on a phone they get tighter instead. */
-#box .row .chip{flex:none}#box .row #model{flex:0 1 auto}@media(max-width:440px){#box .row{gap:0}#box .row .ic{width:32px}#box .row .chip{padding:0 4px;font-size:12px}#box .row .go{width:36px;margin-left:2px}}
+#box .row .chip{flex:none}#box .row #model{flex:0 1 auto}@media(max-width:440px){#box .row{gap:5px}#box .row .ic{width:34px}#box .row .chip{padding:0 9px;font-size:12.5px}#box .row .go{width:38px}}
 
 /* Delete permanently: red, so it never looks like the usual action. */
 .pri.danger-fill{background:var(--red);border-color:var(--red);color:var(--on)}
+/* Message bar chips: soft pills with room between them, like the Claude and ChatGPT apps. */
+#box .row .chip{min-height:32px;border-radius:999px;background:color-mix(in srgb,var(--ink) 7%,transparent)}#box .row .chip[hidden]{display:none}#box .row .go{margin-left:auto}
+/* Reply actions: the usual rounded icons, a little larger. */
+.acts svg{width:18px;height:18px;stroke-width:1.7}
+@media(max-width:380px){#box .row{gap:4px}#box .row .ic{width:32px}#box .row .chip{padding:0 7px}#box .row .go{width:36px}}

@@ -770,12 +770,12 @@ const clock = t => { const d = new Date(t), same = d.toDateString() === new Date
 const act = (label, d, f) => { const b = el('button', { onclick: f }, icon(d)); b.setAttribute('aria-label', label); b.title = label; return b }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied') } catch { toast('The browser did not allow copying') } }
 function quote(t) { const q = t.trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n'; put(q + T.value); T.setSelectionRange(T.value.length, T.value.length) }
-const MARK = 'M7 4h10v16l-5-4-5 4z'
+const MARK = 'M18 21l-6-4-6 4V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z'
 function reply1(i) {
   const m = md(i.text), box = el('div', { className: 'msg' }, m), on = marks.some(x => x.text === i.text)
   const star = act('Bookmark', MARK, async () => { try { const n = marks.findIndex(x => x.text === i.text); marks = await req('marks', n < 0 ? { id, add: { text: i.text } } : { id, del: n }); star.classList.toggle('on', n < 0); toast(n < 0 ? 'Bookmarked' : 'Bookmark removed') } catch (e) { toast(e.message) } })
   star.classList.toggle('on', on); star.mark = i.text
-  box.append(el('div', { className: 'acts' }, act('Copy', 'M9 9h10v10H9zM5 15V5h10', () => copyText(i.text)), act('Quote in your reply', 'M4 7h16M4 12h16M4 17h9', () => { const s = getSelection(); quote(s.toString() && m.contains(s.anchorNode) ? s.toString() : i.text) }), star, i.u ? act('Continue from here in a new chat', 'M7 4v9a4 4 0 0 0 4 4h6M14 13l4 4-4 4', () => forkAt(i.u)) : null, i.at ? el('span', { textContent: clock(i.at) }) : null))
+  box.append(el('div', { className: 'acts' }, act('Copy', 'M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2', () => copyText(i.text)), act('Quote in your reply', 'M9 17l-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4', () => { const s = getSelection(); quote(s.toString() && m.contains(s.anchorNode) ? s.toString() : i.text) }), star, i.u ? act('Continue from here in a new chat', 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9', () => forkAt(i.u)) : null, i.at ? el('span', { textContent: clock(i.at) }) : null))
   return box
 }
 async function loadMarks() { const at = id; try { const r = await req('marks', { id: at }); if (at !== id) return; marks = r; for (const b of $('log').querySelectorAll('.acts button')) if (b.mark) b.classList.toggle('on', marks.some(x => x.text === b.mark)) } catch {} }
@@ -1164,7 +1164,7 @@ document.addEventListener('fullscreenchange', () => { armFull(); if (vv) for (co
 // earlier prompt that starts the same way. Slide right on the box, or press Tab or →, to take it.
 const ghost = el('div', { id: 'ghost' }); ghost.setAttribute('aria-hidden', 'true'); T.before(ghost)
 let prompts = store.get('prompts', []), ghostText = '', slide = null
-const loadPrompts = () => req('prompts').then(p => { prompts = p; store.set('prompts', p) }, () => {})
+const loadPrompts = () => Date.now() - store.get('promptsAt', 0) < 30 * 60e3 ? null : req('prompts').then(p => { prompts = p; store.set('prompts', p); store.set('promptsAt', Date.now()) }, () => {})   // the phone keeps them: no scan on every reconnect
 function suggest() {
   const v = T.value; let g = ''
   if (document.activeElement === T && T.selectionStart === v.length && T.selectionEnd === v.length) {

@@ -36,7 +36,7 @@ User=$me
 WorkingDirectory=$dir
 Environment=HOME=$HOME PORT=$port CLAUDE_BIN=$claude PATH=$(dirname "$claude"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=MALLOC_ARENA_MAX=2
-ExecStart=$(command -v node) --optimize-for-size --max-semi-space-size=1 server.mjs
+ExecStart=$(command -v node) --optimize-for-size --max-semi-space-size=1 --expose-gc server.mjs
 ExecReload=/bin/kill -USR2 \$MAINPID
 Restart=always
 RestartSec=2

@@ -58,7 +58,6 @@ export async function download(req, res) {
 
 export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, history, openElsewhere, pushList, probe }) {
   const need = id => { if (!UUID.test(id)) throw new Error('Open a chat first'); return id }
-  let promptsAt = null
   const cwdOf = async id => lives.get(id)?.cwd || (await getSessionInfo(id))?.cwd || HOME
 
   // Use the running chat, or a short-lived Claude Code that reads the chat and saves nothing.
@@ -182,9 +181,8 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
 
     // ---------- this chat ----------
     async context(a) { return withQuery(a, async q => { const c = await q.getContextUsage(); return { total: c.totalTokens, max: c.maxTokens, percent: c.percentage, auto: c.isAutoCompactEnabled ? c.autoCompactThreshold : null, parts: c.categories.filter(x => x.kind === 'used' && x.tokens).map(x => ({ name: x.name, tokens: x.tokens })) } }) },
-    // Your earlier prompts, newest first, from the 60 latest chats: the message box's autosuggest. Rebuilt at most every 10 minutes.
+    // Your earlier prompts, newest first, from the 60 latest chats: the message box's autosuggest.
     async prompts() {
-      if (promptsAt && Date.now() - promptsAt.at < 10 * 60e3) return promptsAt.list
       const root = path.join(CONFIG, 'projects'), files = []
       for (const d of await fsp.readdir(root).catch(() => [])) for (const f of await fsp.readdir(path.join(root, d)).catch(() => [])) if (f.endsWith('.jsonl')) { const p = path.join(root, d, f); files.push([p, (await fsp.stat(p)).mtimeMs]) }
       files.sort((a, b) => b[1] - a[1])
@@ -198,7 +196,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
         if (t.length >= 4 && t.length <= 2000 && !/^[<[]/.test(t)) list.push([Date.parse(m.timestamp) || 0, t.slice(0, 600)])
       }
       const seen = new Set(), r = list.sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(t => !seen.has(t) && seen.add(t)).slice(0, 1500)
-      promptsAt = { at: Date.now(), list: r }; return r
+      return r                      // the phone keeps the list (30 minutes); the server keeps nothing
     },
     // Server monitor, like htop: CPU per core and memory from /proc, processes from top's second (instant) frame.
     async top() {
@@ -215,6 +213,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
     // Tokens used per day over all chats, read from the transcripts. Only new bytes are read on each call.
     async tokens() {
       const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'), since = Date.now() - 8 * 864e5
+      let chunk = null              // one 16 MB buffer for the whole scan, not one per read
       for (const f of await fsp.readdir(root, { recursive: true }).catch(() => [])) {
         if (!f.endsWith('.jsonl')) continue
         const full = path.join(root, f); let st; try { st = await fsp.stat(full) } catch { continue }
@@ -223,13 +222,14 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
         const fh = await fsp.open(full, 'r')
         try {
           for (let left = st.size - t.pos; left > 0;) {      // 16 MB at a time: transcripts reach hundreds of MB
-            const buf = Buffer.alloc(Math.min(left, 16 << 20)); await fh.read(buf, 0, buf.length, t.pos)
+            chunk ??= Buffer.allocUnsafe(16 << 20); const buf = chunk.subarray(0, Math.min(left, 16 << 20)); await fh.read(buf, 0, buf.length, t.pos)
             const end = buf.lastIndexOf(10) + 1; if (!end) break      // a line longer than 16 MB, or one still being written
             addTokens(buf.subarray(0, end).toString('utf8'), t.seen, tokenDays); t.pos += end; left = st.size - t.pos
           }
         } finally { await fh.close() }
         tokenFiles.set(full, t)
       }
+      if (chunk) { chunk = null; setTimeout(() => globalThis.gc?.(), 1000).unref() }   // give the scan's memory back now
       return Object.entries(tokenDays).sort().slice(-7).map(([day, x]) => ({ day, ...x }))
     },
     async usage(a) {
