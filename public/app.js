@@ -969,9 +969,11 @@ function tokChip() {
   const t = store.get('tokens', null)?.days?.at(-1), n = t?.day === today() ? (t.fresh || 0) + (t.cached || 0) : 0
   $('tok').hidden = !n; if (!n) return
   $('tok').lastElementChild.textContent = tokN(n); $('tok').title = `Tokens used today: ${n.toLocaleString()} (${usd(t.usd)} at API prices)`
-  if ($('model').scrollWidth > $('model').clientWidth + 1) $('tok').hidden = true   // never at the cost of cutting the model's name
+  // Never at the cost of cutting the model's name: first drop the icon and the padding, and hide the chip only if that is not enough.
+  const cut = () => $('model').scrollWidth > $('model').clientWidth + 1
+  $('tok').classList.remove('bare'); if (cut()) { $('tok').classList.add('bare'); if (cut()) $('tok').hidden = true }
 }
-$('tok').onclick = () => usageSheet(); addEventListener('resize', () => tokChip())
+$('tok').onclick = () => usageSheet(); addEventListener('resize', () => tokChip()); new ResizeObserver(() => tokChip()).observe($('model'))   // the model's name or the effort changed
 function useTile() {
   const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models')
   $('use').lastElementChild.textContent = u ? (h == null && w == null ? 'No limits now' : [h != null ? `5 h ${Math.round(h)}%` : '', w != null ? `Week ${Math.round(w)}%` : ''].filter(Boolean).join('\n')) : '…'

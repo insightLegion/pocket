@@ -356,7 +356,7 @@ html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24
 .pslide{display:block;width:calc(100% - 2 * var(--i));margin:8px var(--i) 12px;accent-color:var(--acc)}
 /* Tokens today: a small chip like the others, with a diamond. */
 #tok{display:inline-flex;align-items:center;gap:2px}#box .row #tok{padding:0 7px}#tok[hidden]{display:none}#tok svg{width:11px;height:11px;stroke-width:2.2}
-@media(max-width:380px){#box .row #tok{padding:0 4px;gap:1px}#tok svg{width:9px;height:9px}}
+@media(max-width:440px){#box .row #tok{padding:0 4px;gap:1px}#tok svg{width:9px;height:9px}}#box .row #tok.bare{padding:0 3px}#tok.bare svg{display:none}
 #box .row .sp{display:none}   /* Send already sits at the right (margin-left:auto); the spacer only added a gap */
 /* glass (r1ytm): a rim lit from above and a faint sheen on the frosted panels; the header is a glass bar the chat scrolls under */
 [data-style=r1ytm] :is(#box,.card,#down,#sug,#jobs,.hcard,.hact,.where){border-color:rgb(255 255 255/.14);background-image:linear-gradient(160deg,rgb(255 255 255/.07),transparent 45%);box-shadow:0 10px 34px rgb(0 0 0/.3),inset 0 1px 0 color-mix(in srgb,#fff calc(var(--gr,8%)*3),transparent),inset 0 -1px 0 rgb(255 255 255/.04)}
