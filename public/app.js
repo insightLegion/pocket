@@ -971,7 +971,7 @@ const tokN = n => n >= 1e8 ? Math.round(n / 1e6) + 'M' : num(n)
 function tokChip() {
   const t = store.get('tokens', null)?.days?.at(-1), n = t?.day === today() ? (t.fresh || 0) + (t.cached || 0) : 0
   $('tok').hidden = !n; if (!n) return
-  $('tok').lastElementChild.textContent = tokN(n); $('tok').title = `Tokens used today: ${n.toLocaleString()} (${usd(t.usd)} at API prices)`
+  $('tok').lastElementChild.textContent = '$' + (t.usd >= 10 ? Math.round(t.usd) : (t.usd || 0).toFixed(2)); $('tok').title = `Today at API prices: ${usd(t.usd)} for ${n.toLocaleString()} tokens`
   // Never at the cost of cutting the model's name: first drop the icon and the padding, and hide the chip only if that is not enough.
   const cut = () => $('model').scrollWidth > $('model').clientWidth + 1
   $('tok').classList.remove('bare'); if (cut()) { $('tok').classList.add('bare'); if (cut()) $('tok').hidden = true }
@@ -980,7 +980,7 @@ $('tok').onclick = () => usageSheet(); addEventListener('resize', () => tokChip(
 function useTile() {
   const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models')
   $('use').lastElementChild.textContent = u ? (h == null && w == null ? 'No limits now' : [h != null ? `5 h ${Math.round(h)}%` : '', w != null ? `Week ${Math.round(w)}%` : ''].filter(Boolean).join('\n')) : '…'
-  const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${usd(t.usd)} · ◇${tokN((t.fresh || 0) + (t.cached || 0))}`
+  const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${usd(t.usd)} · ${tokN((t.fresh || 0) + (t.cached || 0))} tok`
   $('use').classList.toggle('hot', Math.max(h || 0, w || 0) >= 80)
 }
 async function tiles() {
