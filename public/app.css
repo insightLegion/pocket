@@ -307,7 +307,7 @@ summary .prog{order:3}summary:has(.prog)::after{order:2}
 [data-style=r1ytm] #jobs{background:color-mix(in srgb,var(--gt,#282828) var(--ga,50%),transparent);border:1px solid var(--line);-webkit-backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));box-shadow:0 8px 32px rgb(0 0 0/.3),inset 0 1px 0 color-mix(in srgb,#fff var(--gr,8%),transparent)}
 
 /* header: equal sides, so the title is centred on the chat column */
-main>header{display:grid;grid-template-columns:minmax(88px,1fr) minmax(0,auto) minmax(88px,1fr)}header>#menu{grid-column:1;justify-self:start}header>#title{grid-column:2;max-width:100%}header>.hr{grid-column:3;justify-self:end;display:flex;gap:4px}
+main>header{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr)}header>#menu{grid-column:1;justify-self:start}header>#title{grid-column:2;max-width:100%}header>.hr{grid-column:3;justify-self:end;display:flex;gap:4px}
 
 /* the prompt being answered: a copy of the bubble holds at the top; both are glass */
 .user{background:color-mix(in srgb,var(--user) 80%,transparent);-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}
