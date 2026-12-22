@@ -464,14 +464,20 @@ class Live {
     this.emit({ t: 'state', ...this.state() }); pushList()
   }
 }
+// One chat process at a time: each is a ~400 MB Claude Code. Others close as soon as nothing runs, waits or is scheduled in them.
+function oneLive(keep) { for (const l of lives.values()) if (l.id !== keep && !l.needed) l.close() }
 setInterval(() => {
-  for (const l of lives.values()) if (!l.needed && Date.now() - l.touched > IDLE_MS) l.close()
-}, 60e3).unref()
+  const top = [...lives.values()].sort((a, b) => b.touched - a.touched)[0]
+  for (const l of lives.values()) if (!l.needed && (l !== top || Date.now() - l.touched > IDLE_MS)) l.close()
+}, 15e3).unref()
 
 // ---------- websocket API ----------
+// The chat list reads every transcript's head and tail: at most once a minute. State changes (busy, asks) reuse it.
+let chatRows = null
 async function sessionList() {
   const other = openElsewhere()
-  const rows = (await listSessions({ limit: 150 })).filter(s => s.cwd && !s.cwd.startsWith('/tmp/'))
+  if (!chatRows || Date.now() - chatRows.at > 60e3) chatRows = { at: Date.now(), rows: (await listSessions({ limit: 60 })).filter(s => s.cwd && !s.cwd.startsWith('/tmp/')) }
+  const rows = chatRows.rows
   const seen = new Set(rows.map(r => r.sessionId))
   const list = rows.map(s => ({ id: s.sessionId, title: cut(s.customTitle || s.summary || s.firstPrompt || 'Untitled', 120), cwd: s.cwd, at: s.lastModified, archived: !!s.archived }))
   for (const l of lives.values()) if (!seen.has(l.id)) list.unshift({ id: l.id, title: l.items.find(i => i.k === 'user')?.text.slice(0, 80) || 'New chat', cwd: l.cwd, at: l.touched })
@@ -481,7 +487,8 @@ async function sessionList() {
   })
 }
 let listTimer
-function pushList() {
+function pushList(fresh) {
+  if (fresh) chatRows = null                // a chat was forked, archived or deleted: read the list again
   clearTimeout(listTimer)
   listTimer = setTimeout(async () => { const list = await sessionList().catch(() => null); if (list) for (const c of clients) c.tx({ t: 'list', list }) }, 250)
 }
@@ -547,8 +554,8 @@ const api = {
         const items = await history(m.id)
         const cwd = checkDir(info.cwd)
         l = lives.get(m.id)                      // a second tap may have started it while we were reading
-        if (!l || m.fork) { l = new Live({ id: m.fork ? randomUUID() : m.id, cwd, ...pick, items, resume: m.id, fork: m.fork }); lives.set(l.id, l) }
-      } else { l = new Live({ id: randomUUID(), cwd: checkDir(m.cwd), ...pick }); lives.set(l.id, l) }
+        if (!l || m.fork) { l = new Live({ id: m.fork ? randomUUID() : m.id, cwd, ...pick, items, resume: m.id, fork: m.fork }); lives.set(l.id, l) } oneLive(l.id)
+      } else { l = new Live({ id: randomUUID(), cwd: checkDir(m.cwd), ...pick }); lives.set(l.id, l); oneLive(l.id) }
       if (c.watch !== l.id) { c.watch = l.id; await snapshot(c, l.id) }
     }
     c.tx({ t: 'sent', n: m.n })
@@ -561,7 +568,7 @@ const api = {
     try { const r = await l.q.setPermissionMode(m.mode); l.mode = r?.mode || m.mode } finally { l.emit({ t: 'state', ...l.state() }) }
   },
   async tune(c, m) { await lives.get(m.id)?.tune({ model: String(m.model || ''), effort: EFFORTS.includes(m.effort) ? m.effort : '', fast: m.fast === true, think: m.think !== false }) },
-  async rename(c, m) { const t = String(m.title || '').trim().slice(0, 120); if (t && UUID.test(m.id)) { await renameSession(m.id, t); pushList() } },
+  async rename(c, m) { const t = String(m.title || '').trim().slice(0, 120); if (t && UUID.test(m.id)) { await renameSession(m.id, t); chatRows = null; pushList() } },
 }
 
 // Only a page served from this same host may connect; otherwise any site open in the browser could drive the box.

@@ -224,6 +224,9 @@ POCKET_STATE=/tmp/pocket-test-state PORT=8124 CLAUDE_BIN=$HOME/.local/bin/claude
 
 - The server reads a chat's transcript once with the SDK, then reads only the new lines (`history` in `server.mjs`). A long chat's transcript can be hundreds of MB, and the old way read it all again at each new step.
 - A full read happens again only after a rewind or a compact. The log then shows "history: full read of <id>".
+- Only one chat runs as a Claude Code process. When you start or open another, the others close as soon as nothing runs, waits or is scheduled in them (`oneLive` in `server.mjs`).
+- The chat list is read from disk at most once a minute (60 chats). Busy and waiting marks reuse it.
+- Home shows one recent chat and one recent folder. The chat list (☰) has the rest.
 - Only the open chat's transcript is kept in memory. Your earlier prompts (for autosuggest) are kept on the phone and fetched at most every 30 minutes.
 - The token count reads only new bytes of each transcript, 16 MB at a time.
 - The service runs Node with `--optimize-for-size --max-semi-space-size=1 --expose-gc` and `MALLOC_ARENA_MAX=2`. After a full transcript read, a chat unloading and a cost scan it frees memory at once (`tidy` in `server.mjs`). It uses about 90 MB idle.

@@ -296,7 +296,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       const body = items.map(i => i.k === 'user' ? `## You\n\n${i.text}${i.images ? `\n\n[${i.images} photo(s)]` : ''}` : i.k === 'text' ? `## Claude\n\n${i.text}` : i.k === 'tool' ? `> ${i.name}: ${String(i.input.description || i.input.command || i.input.file_path || i.input.pattern || '').replace(/\s+/g, ' ').slice(0, 200)}` : '').filter(Boolean).join('\n\n')
       return { title: info?.customTitle || info?.summary || 'Chat', text: body }
     },
-    async fork({ id, uuid }) { const r = await forkSession(need(id), uuid ? { upToMessageId: uuid } : {}); pushList(); return r.sessionId },
+    async fork({ id, uuid }) { const r = await forkSession(need(id), uuid ? { upToMessageId: uuid } : {}); pushList(true); return r.sessionId },
     // Go back to just before one of your messages. Files change only in the second step, after the page showed what would change.
     async rewind({ id, uuid, code, chat, dry }) {
       need(id); if (!UUID.test(uuid)) throw new Error('This message cannot be rewound')
@@ -308,7 +308,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       if (n < 0) throw new Error('That message is no longer in the chat')
       if (n === 0) return { files, fresh: true, cwd: await cwdOf(id) }
       const title = (await getSessionInfo(id))?.customTitle
-      const r = await forkSession(id, { upToMessageId: all[n - 1].uuid, ...(title ? { title } : {}) }); pushList()
+      const r = await forkSession(id, { upToMessageId: all[n - 1].uuid, ...(title ? { title } : {}) }); pushList(true)
       return { files, id: r.sessionId }
     },
 
@@ -318,12 +318,12 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       const { out } = await run('rg', ['-l', '-i', '-F', '--max-depth', '2', '-g', '*.jsonl', '-e', JSON.stringify(q).slice(1, -1), '--', path.join(CONFIG, 'projects')])
       return out.split('\n').map(f => path.basename(f, '.jsonl')).filter(x => UUID.test(x))
     },
-    async archive({ id, on }) { on ? await archiveSession(need(id)) : await unarchiveSession(need(id)); pushList() },
+    async archive({ id, on }) { on ? await archiveSession(need(id)) : await unarchiveSession(need(id)); pushList(true) },
     async unread({ id, on }) { if (on) saved.unread[need(id)] = 1; else delete saved.unread[id]; save(); pushList() },
     async remove({ id }) {
       if (openElsewhere().has(need(id))) throw new Error('This chat is open in another program. Close it there first.')
       const l = lives.get(id); if (l?.busy) throw new Error('Claude is still working in this chat. Stop it first.')
-      l?.close(); await deleteSession(id); delete saved.unread[id]; delete saved.marks[id]; save(); pushList()
+      l?.close(); await deleteSession(id); delete saved.unread[id]; delete saved.marks[id]; save(); pushList(true)
     },
     async marks({ id, add, del }) {
       const m = saved.marks[need(id)] || []
