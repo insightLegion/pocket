@@ -1171,7 +1171,12 @@ const vv = window.visualViewport
 // Second check for phones where the height never drops while the page watches (full screen): a focused text field on a touch screen with much less height than the screen.
 let tallest = 0, wide0 = 0, touch = matchMedia('(pointer:coarse)')
 const vk = navigator.virtualKeyboard
-const fit = () => { if (vv.scale > 1.01) return; const k = vk?.overlaysContent ? vk.boundingRect : null, h = k?.height > 0 ? innerHeight - k.height : vv.height; if (vv.width !== wide0) { wide0 = vv.width; tallest = 0 } tallest = Math.max(tallest, vv.height); document.documentElement.classList.toggle('kb', k?.height > 0 || vv.height < tallest - 150 || (touch.matches && /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && vv.height < screen.height * 0.72)); document.documentElement.style.setProperty('--vh', h + 'px'); document.documentElement.style.setProperty('--kb', (k?.height > 0 ? k.height : 0) + 'px'); scrollTo(0, 0); if (stick) bottom(); queueMicrotask(() => { foot(); suggest() }) }
+// Installed full-screen app on Android: the window is the whole screen (911 px on the test phone), but with the keyboard open Android can
+// take the strip under the keyboard (48 px) out of the window. The keyboard still reports its height with that strip (336 px), so the
+// strip must not be subtracted a second time. Measured on the phone: window 863, keyboard 336, real keyboard top at 575 = 863 - (336 - 48).
+const fullApp = matchMedia('(display-mode:fullscreen)')
+const navLost = kh => { const lost = outerHeight - innerHeight; return fullApp.matches && !document.fullscreenElement && lost >= 2 && lost < Math.min(120, kh / 2) ? Math.floor(lost) : 0 }
+const fit = () => { if (vv.scale > 1.01) return; const k = vk?.overlaysContent ? vk.boundingRect : null, kh = k?.height > 0 ? k.height - navLost(k.height) : 0, h = kh ? innerHeight - kh : vv.height; if (vv.width !== wide0) { wide0 = vv.width; tallest = 0 } tallest = Math.max(tallest, vv.height); document.documentElement.classList.toggle('kb', k?.height > 0 || vv.height < tallest - 150 || (touch.matches && /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && vv.height < screen.height * 0.72)); document.documentElement.style.setProperty('--vh', h + 'px'); document.documentElement.style.setProperty('--kb', kh + 'px'); scrollTo(0, 0); if (stick) bottom(); queueMicrotask(() => { foot(); suggest() }) }
 // Chrome on Android can measure its keyboard (VirtualKeyboard API): the page then ends exactly at the keyboard's top.
 // If it reports nothing while a text field has focus, give the resizing back to the browser.
 if (vk) { vk.overlaysContent = true; vk.addEventListener('geometrychange', fit); document.addEventListener('focusin', e => { if (touch.matches && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) setTimeout(() => { if (vk.overlaysContent && document.activeElement === e.target && !vk.boundingRect.height) { vk.overlaysContent = false; fit() } }, 900) }) }
@@ -1179,17 +1184,6 @@ if (vv) { vv.addEventListener('resize', fit); addEventListener('resize', fit); f
 
 $('log').addEventListener('click', e => { const a = e.target.closest('.md code'); if (a && !a.closest('pre') && /^[~.\w/-]*[\w-]+\.\w{1,8}(:\d+)?$/.test(a.textContent) && !getSelection().toString()) fileSheet(a.textContent.replace(/:\d+$/, ''), true) })
 window.pocketStarted = true
-// TEMPORARY (remove after the keyboard gap is fixed): records what this phone reports about its keyboard, so the fix uses real numbers.
-// Writes at most 8 small files into ~/temp-use/temp/kbdiag, one per keyboard opening or photo change, through the existing upload call.
-{ let left = 8, last = '', t = 0
-  const snap = why => { const r = e => { const b = e?.getBoundingClientRect(); return b ? [Math.round(b.top), Math.round(b.bottom)] : null }, k = vk?.boundingRect
-    return { why, at: new Date().toISOString(), inner: [innerWidth, innerHeight], outer: [outerWidth, outerHeight], screen: [screen.width, screen.height, screen.availHeight], dpr: devicePixelRatio,
-      vv: [vv?.width, vv?.height, vv?.offsetTop, vv?.pageTop, vv?.scale], vk: k ? [k.x, k.y, k.width, k.height] : null, overlays: vk?.overlaysContent, vh: document.documentElement.style.getPropertyValue('--vh'), kbVar: document.documentElement.style.getPropertyValue('--kb'),
-      cls: document.documentElement.className, dm: ['fullscreen', 'standalone', 'browser'].find(m => matchMedia(`(display-mode:${m})`).matches), fsEl: !!document.fullscreenElement, active: document.activeElement?.id || document.activeElement?.tagName,
-      client: [document.documentElement.clientWidth, document.documentElement.clientHeight], main: r(document.querySelector('main')), footer: r(document.querySelector('footer')), box: r($('box')), pics: pics.length, sheet: $('sheet').open, scrollY, zoom: document.documentElement.style.zoom } }
-  const rec = why => { clearTimeout(t); t = setTimeout(async () => { if (!left || !up || !document.documentElement.classList.contains('kb')) return; const s = snap(why), key = JSON.stringify([s.inner, s.vk, s.vv, s.main, s.box, s.pics]); if (key === last) return; last = key; left--
-    try { await req('putFile', { dir: '~/temp-use/temp/kbdiag', name: 'kb.json', data: btoa(JSON.stringify(s)) }) } catch {} }, 1200) }
-  vk?.addEventListener('geometrychange', () => rec('geometry')); vv?.addEventListener('resize', () => rec('vv')); document.addEventListener('focusin', () => rec('focus')); document.addEventListener('close', () => rec('sheet closed'), true); new MutationObserver(() => rec('pics')).observe($('pics'), { childList: true }) }
 // Full screen (Settings, Layout): browsers allow it only from a tap, so after opening or leaving it, the next tap enters it again.
 // The phone's picker and a full-screen request in the same tap fight, and the picker loses: leave full screen first, come back on a later tap.
 let picking = 0
