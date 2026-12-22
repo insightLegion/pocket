@@ -843,21 +843,26 @@ const join = (d, n) => (d === '/' ? '' : d) + '/' + n
 async function download(p) { try { const u = await req('ticket', { path: p }), a = el('a', { href: u, download: '' }); document.body.append(a); a.click(); a.remove(); toast(`Downloading ${base(p)}`) } catch (e) { toast(e.message) } }
 function workIn(p) { close(); side(false); if (!wide.matches) showFiles(false); store.set('cwd', short(p)); newChat(); toast(`New chats start in ${short(p)}`) }
 const openDirs = new Set()
+// Permanent delete, after a second tap: there is no bin.
+function delSheet(p, dir, after) {
+  sheet(`Delete ${base(p)}?`, el('p', { textContent: `${short(p)}${dir ? ' and everything in it' : ''} will be deleted permanently. This cannot be undone.` }),
+    btn('pri danger-fill', 'Delete permanently', async () => { try { await req('rmPath', { path: p }); openDirs.delete(p); toast(`Deleted ${base(p)}`); after() } catch (e) { toast(e.message) } }), btn('sec', 'Back', after))
+}
 async function filesSheet(at = cwd) {
   const pop = filesPos() === 'popup', home = pop ? $('sheetin') : $('filesin'), roll = () => pop ? $('sheet') : $('filesin').querySelector('.roll')
   const hidden = store.get('hidden', false), top = home.querySelector('.tree')?.dataset.at === at ? roll().scrollTop : 0
   if (pop && !$('sheet').open) { close(); sheet('Files', el('p', { textContent: 'Loading…' }), shut()) }
   let d; try { d = await req('dir', { path: at, hidden }) } catch (e) { toast(e.message); if (!home.querySelector('.tree')) { if (at !== '~') return filesSheet('~'); pop ? close() : showFiles(false) } return }
   if (pop ? !$('sheet').open : !filesOn) return
-  filesAt = d.path; const back = () => pop ? filesSheet(at) : close()
+  filesAt = d.path; const back = () => { if (pop) return filesSheet(at); close(); filesSheet(at) }
   const rows = d => [...d.rows.map(r => node(join(d.path, r.name), r)), d.rows.length ? null : el('div', { className: 'hint', textContent: 'Empty folder' }), d.more ? el('div', { className: 'hint', textContent: `${d.more} more are not shown` }) : null].filter(Boolean)
   const node = (p, r) => {
     const name = el('span', { className: 'nm', textContent: r.name })
-    if (!r.dir) { const g = el('button', { className: 'ic', onclick: () => download(p) }, icon('M12 4v11M7 11l5 5 5-5M5 20h14')); g.setAttribute('aria-label', 'Download ' + r.name); return el('div', { className: 'node' }, el('div', {}, el('span', { className: 'tw' }), name, el('small', { textContent: r.file ? sizeOf(r.size) : r.link ? 'broken link' : 'special file' })), r.file ? g : null) }
+    if (!r.dir) { const g = el('button', { className: 'ic', onclick: () => download(p) }, icon('M12 4v11M7 11l5 5 5-5M5 20h14')); g.setAttribute('aria-label', 'Download ' + r.name); const o = el('button', { className: 'ic', onclick: () => sheet(r.name, el('p', { textContent: short(p) }), r.file ? btn('sec', 'Download', () => { download(p); back() }) : null, btn('sec danger', 'Delete permanently', () => delSheet(p, false, back)), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); o.setAttribute('aria-label', 'Options for file ' + r.name); return el('div', { className: 'node' }, el('div', {}, el('span', { className: 'tw' }), name, el('small', { textContent: r.file ? sizeOf(r.size) : r.link ? 'broken link' : 'special file' })), r.file ? g : null, o) }
     const kids = el('div', { className: 'kids', hidden: true }), b = el('button', {}, el('span', { className: 'tw' }, icon('M9 6l6 6-6 6')), name)
     const show = async o => { b.setAttribute('aria-expanded', o); kids.hidden = !o; o ? openDirs.add(p) : openDirs.delete(p); if (o && !kids.children.length) { kids.replaceChildren(el('div', { className: 'hint', textContent: 'Loading…' })); try { kids.replaceChildren(...rows(await req('dir', { path: p, hidden }))) } catch (e) { kids.replaceChildren(); show(false); toast(/EACCES/.test(e.message) ? 'You do not have permission to open this folder' : e.message) } } }
     b.onclick = () => show(kids.hidden); b.setAttribute('aria-expanded', 'false')
-    const more = el('button', { className: 'ic', onclick: () => sheet(r.name, el('p', { textContent: short(p) }), btn('pri', 'Work in this folder', () => workIn(p)), btn('sec', 'Go into this folder', () => { if (!pop) close(); filesSheet(p) }), btn('sec', 'Download as zip', () => { download(p); back() }), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); more.setAttribute('aria-label', 'Options for folder ' + r.name)
+    const more = el('button', { className: 'ic', onclick: () => sheet(r.name, el('p', { textContent: short(p) }), btn('pri', 'Work in this folder', () => workIn(p)), btn('sec', 'Go into this folder', () => { if (!pop) close(); filesSheet(p) }), btn('sec', 'Download as zip', () => { download(p); back() }), btn('sec danger', 'Delete permanently', () => delSheet(p, true, back)), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); more.setAttribute('aria-label', 'Options for folder ' + r.name)
     if (openDirs.has(p)) show(true)
     return el('div', {}, el('div', { className: 'node' }, b, more), kids)
   }

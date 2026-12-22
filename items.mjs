@@ -85,3 +85,6 @@ export const lineMsg = j => j.type === 'attachment'
   : j.type === 'user' || j.type === 'assistant' ? j : null
 // Can this line follow the chain read so far? Parallel tool results point a few lines back; anything else (a rewind, a compact) needs a full read.
 export const follows = (j, last, recent) => j.parentUuid === last || (recent.includes(j.parentUuid) && Array.isArray(j.message?.content) && j.message.content.some(b => b.type === 'tool_result'))
+
+// Folders Pocket never deletes: /, a top-level folder such as /usr, your home folder and every folder above it.
+export const keepSafe = (f, home) => f.split('/').filter(Boolean).length < 2 || f === home || home.startsWith(f + '/')

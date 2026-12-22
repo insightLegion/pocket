@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { addTokens } from './items.mjs'
+import { addTokens, keepSafe } from './items.mjs'
 import { query, getSessionInfo, getSessionMessages, getSubagentMessages, forkSession, archiveSession, unarchiveSession, deleteSession } from '@anthropic-ai/claude-agent-sdk'
 
 const HOME = os.homedir()
@@ -122,6 +122,15 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       for (const [k, t] of tickets) if (t.until < Date.now()) tickets.delete(k)
       const id = randomUUID(); tickets.set(id, { path: path.resolve(p), dir: st.isDirectory(), until: Date.now() + 10 * 60e3 })
       return `dl/${id}/${encodeURIComponent(path.basename(p) + (st.isDirectory() ? '.zip' : ''))}`
+    },
+    // Deletes a file or a whole folder for good (no bin). Never /, a top-level folder, or your home folder or a folder above it.
+    async rmPath({ path: p }) {
+      if (!path.isAbsolute(String(p))) throw new Error('Bad path')
+      const f = path.resolve(p)
+      if (keepSafe(f, HOME)) throw new Error('Pocket does not delete this folder')
+      const st = await fsp.lstat(f).catch(() => null); if (!st) throw new Error('It is no longer there')
+      await fsp.rm(f, { recursive: true }).catch(e => { throw new Error(e.code === 'EACCES' || e.code === 'EPERM' ? 'You do not have permission to delete this' : e.message) })
+      return { path: f, dir: st.isDirectory() }
     },
     async upload({ name, data }) {
       const buf = Buffer.from(String(data), 'base64'); if (buf.length > 25 << 20) throw new Error('Files can be up to 25 MB')

@@ -339,3 +339,6 @@ html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24
 
 /* The message bar's chips never cut off: on a phone they get tighter instead. */
 #box .row .chip{flex:none}#box .row #model{flex:0 1 auto}@media(max-width:440px){#box .row{gap:0}#box .row .ic{width:32px}#box .row .chip{padding:0 4px;font-size:12px}#box .row .go{width:36px;margin-left:2px}}
+
+/* Delete permanently: red, so it never looks like the usual action. */
+.pri.danger-fill{background:var(--red);border-color:var(--red);color:var(--on)}

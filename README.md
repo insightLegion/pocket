@@ -201,6 +201,7 @@ File browser:
 - It lists and downloads anything that your user can read.
 - A download uses a ticket that works for 10 minutes.
 - Folders are zipped while they are sent.
+- **Delete permanently**: in the "…" menu of a file or folder. A second tap confirms it. There is no bin. Pocket refuses `/`, top-level folders such as `/usr`, your home folder and any folder above it (`keepSafe` in `items.mjs`).
 
 ## Updates and restarts
 

@@ -1,7 +1,7 @@
 // Run: npm test. One sample per transcript shape Claude Code writes; each broke the display at least once.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toItems, ctxUsed, picLinks, addTokens, cost } from './items.mjs'
+import { toItems, ctxUsed, picLinks, addTokens, cost, keepSafe } from './items.mjs'
 
 const user = (content, extra = {}) => toItems({ type: 'user', uuid: 'u1', timestamp: '2026-12-21T17:44:22.664Z', message: { role: 'user', content }, ...extra })
 const img = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } }
@@ -70,4 +70,10 @@ test('cost uses the model price, the cache write lifetime and fast mode', () => 
   near(cost('claude-sonnet-5-5', { cache_read_input_tokens: 1e6, cache_creation: { ephemeral_1h_input_tokens: 1e6, ephemeral_5m_input_tokens: 0 } }), 0.1 + 4)
   near(cost('claude-haiku-4-5-20251001', { cache_creation_input_tokens: 1e6 }), 1.25)
   near(cost('claude-opus-5-5', { output_tokens: 1e6, speed: 'fast' }), 40)
+})
+
+test('keepSafe refuses /, top-level folders, home and folders above it', () => {
+  const home = '/home/me'
+  for (const f of ['/', '/usr', '/home', '/home/me']) assert.equal(keepSafe(f, home), true, f)
+  for (const f of ['/home/me/x', '/home/me/a/b.txt', '/tmp/x', '/home/other', '/home/mex']) assert.equal(keepSafe(f, home), false, f)
 })
