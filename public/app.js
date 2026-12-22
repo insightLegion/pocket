@@ -613,7 +613,7 @@ function bgPage() {
 }
 function layoutPage() {
   const set = (k, v) => { store.set(k, v); applyTheme() }
-  return [card(designLine()), h3('Files'), card(line('Position', '', segment('Where files open', [['left', 'Left'], ['right', 'Right'], ['popup', 'Popup']], filesPos, v => { const was = filesOn; if (was) showFiles(false); store.set('filesPos', v); document.body.dataset.files = v; if (was && v !== 'popup') openFiles() })), flip('Hidden files', 'Names that start with a dot', () => store.get('hidden', false), v => { store.set('hidden', v); if (filesOn) filesSheet(filesAt) })),
+  return [card(designLine(), line('Header', 'Bar across the top, a floating rounded bar, or a bar with curved lower corners', segment('Header', [['bar', 'Bar'], ['float', 'Floating'], ['curve', 'Curved']], () => store.get('header', 'bar'), v => look('header', v)))), h3('Files'), card(line('Position', '', segment('Where files open', [['left', 'Left'], ['right', 'Right'], ['popup', 'Popup']], filesPos, v => { const was = filesOn; if (was) showFiles(false); store.set('filesPos', v); document.body.dataset.files = v; if (was && v !== 'popup') openFiles() })), flip('Hidden files', 'Names that start with a dot', () => store.get('hidden', false), v => { store.set('hidden', v); if (filesOn) filesSheet(filesAt) })),
     h3('Screen'), card(flip('Full screen', matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement ? 'The installed app is already full screen, so this does nothing here' : 'Hides the notification bar from your first tap after Pocket opens. Adding a photo brings the bar back. For full screen with no notice, remove Pocket from the home screen and install it again', () => store.get('full', false), v => { store.set('full', v); v ? goFull() : document.fullscreenElement && document.exitFullscreen().catch(() => {}) }), flip('Compact', 'Smaller text and tighter edges, so more fits on the screen', () => store.get('compact', true), v => set('compact', v)), flip('Top bar in the camera row', 'In the installed app (full screen), the top bar sits level with the front camera', () => store.get('camrow', true), v => set('camrow', v))),
     h3('Chat'), card(flip('Hide the chat list', 'On a laptop. Ctrl+B does the same', () => store.get('slim', false), v => set('slim', v)), flip('Always centre the message bar', 'Keeps it in the middle of the screen when sidebars are open', () => store.get('centre', false), v => set('centre', v)), flip('Keep the prompt in view', 'The prompt being answered stays at the top while you scroll', () => store.get('pinPrompt', false), v => { set('pinPrompt', v); pin() }), flip('Focus view', 'Hide thinking and tool steps', () => store.get('focus', false), v => set('focus', v)),
       line('Animations', '', segment('Animations', [['auto', 'System'], ['on', 'On'], ['off', 'Off']], () => store.get('motion', 'auto'), v => set('motion', v)))),
@@ -930,10 +930,7 @@ function procTable(procs) {
   const ps = procs.map(p => ({ ...p, bytes: resBytes(p.res) })).sort((a, b) => b.bytes - a.bytes)
   const wrap = el('div', { className: 'pscroll' }, el('div', { className: 'procs' }, row(' h', 'RAM', 'CPU%', 'WHAT IT IS', 'PID', 'COMMAND'),
     ...ps.map(p => row(p.cpu >= 50 ? ' busy' : '', p.bytes ? sizeOf(p.bytes) : p.res, p.cpu.toFixed(1), whatIs(p.cmd), p.pid, `${p.user === 'root' ? '[root] ' : ''}${p.cmd}`))))
-  const slide = el('input', { type: 'range', min: 0, max: 1000, value: 0, className: 'pslide', ariaLabel: 'Scroll the table sideways' })
-  slide.oninput = () => { wrap.scrollLeft = slide.value / 1000 * (wrap.scrollWidth - wrap.clientWidth) }
-  wrap.onscroll = () => { const m = wrap.scrollWidth - wrap.clientWidth; slide.value = m > 0 ? Math.round(1000 * wrap.scrollLeft / m) : 0 }
-  return el('div', { className: 'ptable' }, wrap, slide)
+  return el('div', { className: 'ptable' }, wrap)
 }
 function monDraw(s) {
   const core = (n, p) => el('div', { className: 'core' }, el('span', { textContent: n }), pctBar(p), el('em', { textContent: Math.round(p) + '%' }))
@@ -951,7 +948,7 @@ function monDraw(s) {
 async function monSheet() {
   const box = el('div', { className: 'mon' }, el('p', { textContent: 'Reading the server…' })); sheet('Server', box)
   while (box.isConnected) {
-    if (!document.hidden) try { const s = await req('top'); if (box.isConnected) { const x = box.querySelector('.pscroll')?.scrollLeft || 0; box.replaceChildren(...monDraw(s).filter(Boolean)); const w = box.querySelector('.pscroll'); if (w) { w.scrollLeft = x; w.onscroll() } } } catch (e) { box.replaceChildren(el('p', { textContent: e.message })) }
+    if (!document.hidden) try { const s = await req('top'); if (box.isConnected) { const x = box.querySelector('.pscroll')?.scrollLeft || 0; box.replaceChildren(...monDraw(s).filter(Boolean)); const w = box.querySelector('.pscroll'); if (w) w.scrollLeft = x } } catch (e) { box.replaceChildren(el('p', { textContent: e.message })) }
     await new Promise(r => setTimeout(r, 2000))
   }
 }

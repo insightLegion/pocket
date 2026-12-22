@@ -353,7 +353,7 @@ html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24
 /* Server processes: one line each, the table slides sideways; the bar under it does the same on phones that hide scrollbars. */
 .pscroll{overflow-x:auto;scrollbar-width:thin}.pscroll .procs{width:max-content;min-width:100%}
 .pscroll .pr{grid-template-columns:7ch 5ch 26ch 8ch max-content}.pscroll .pr span:nth-child(-n+2),.pscroll .pr span:nth-child(4){text-align:right}.pscroll .pr span:nth-child(3){text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pscroll .pr span:last-child{overflow:visible;text-overflow:clip}
-.pslide{display:block;width:calc(100% - 2 * var(--i));margin:8px var(--i) 12px;accent-color:var(--acc)}
+
 /* Tokens today: a small chip like the others, with a diamond. */
 #tok{display:inline-flex;align-items:center;gap:2px}#box .row #tok{padding:0 7px}#tok[hidden]{display:none}#tok svg{width:11px;height:11px;stroke-width:2.2}
 @media(max-width:440px){#box .row #tok{padding:0 4px;gap:1px}#tok svg{width:11px;height:11px}}#box .row #tok.bare{padding:0 3px}#tok.bare svg{display:none}
@@ -376,3 +376,10 @@ html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24
 [data-style=gpt] :is(.hcard,.hact,.where,.card){border-color:transparent;background:var(--card)}[data-style=gpt] .hact{border-radius:999px}
 [data-style=gpt] #new{border-radius:999px}[data-style=gpt] pre{border-color:transparent;background:#171717}
 [data-style=gpt] dialog{border:1px solid var(--line)}
+
+/* header shape (Settings, Layout): floating = a rounded bar with space around it; curved = full width with round lower corners. The chat scrolls under both. */
+html:is([data-head=float],[data-head=curve]) main>header{position:absolute;left:0;right:0;margin-inline:auto;z-index:4;border:1px solid var(--line);box-shadow:0 8px 26px rgb(0 0 0/.28)}
+html:not([data-style=r1ytm]):is([data-head=float],[data-head=curve]) main>header{background:color-mix(in srgb,var(--side) 86%,transparent);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%)}
+html[data-head=float] main>header{top:calc(var(--top) + 6px);width:calc(100% - 16px);border-radius:22px;padding-top:4px;padding-bottom:4px}
+html[data-head=curve] main>header{top:0;border-top:0;border-radius:0 0 24px 24px}
+html:is([data-head=float],[data-head=curve]) #scroll{padding-top:calc(var(--top) + 70px)}html:is([data-head=float],[data-head=curve]) .user{top:calc(var(--top) + 64px)}

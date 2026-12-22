@@ -141,7 +141,7 @@
     for (const [slot, css] of [['ui', '--sans'], ['read', '--serif'], ['code', '--mono']]) v[css] = family(slot, fs[slot], d[slot])
     for (const k of VARS) r.style.removeProperty(k)
     for (const k in v) r.style.setProperty(k, v[k])
-    r.dataset.theme = p.oled ? 'oled' : p.dark ? 'dark' : 'light'; r.dataset.style = p.glass ? 'r1ytm' : p.gpt ? 'gpt' : 'claude'
+    r.dataset.theme = p.oled ? 'oled' : p.dark ? 'dark' : 'light'; r.dataset.style = p.glass ? 'r1ytm' : p.gpt ? 'gpt' : 'claude'; r.dataset.head = get('header', 'bar')
     r.classList.toggle('focus', get('focus', false)); r.classList.toggle('still', still()); r.classList.toggle('centre', get('centre', false)); r.classList.toggle('compact', get('compact', true)); r.classList.toggle('camrow', get('camrow', true)); r.classList.toggle('slim', get('slim', false)); r.classList.toggle('nopin', get('pinPrompt', false) === false)
     document.querySelector('meta[name=theme-color]').content = p.oled ? '#000000' : ok(p.base) ? p.base : p.dark ? '#262624' : '#faf9f5'
     if (p.glass) applyBg(p)
