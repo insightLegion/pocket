@@ -172,6 +172,9 @@ math[display=block]{overflow-x:auto;overflow-y:hidden;max-width:100%;padding:.5e
 /* the r1ytm style: dark glass, thin light borders, one set of corners */
 :root[data-style=r1ytm]{--R:22px;--r:18px;--s:10px;--bg:transparent;--side:color-mix(in srgb,color-mix(in srgb,var(--gt,#282828) 30%,#1e1e20) min(calc(var(--ga,50%) + 28%),96%),transparent);--card:rgb(40 40 40/.28);--pop:color-mix(in srgb,color-mix(in srgb,var(--gt,#282828) 30%,#1e1e20) min(calc(var(--ga,50%) + 32%),97%),transparent);--user:rgb(255 255 255/.1);--ink:#f5f5f7;--dim:#b4b4bb;--line:rgb(255 255 255/.12);background:var(--base)}
 [data-style=r1ytm] body{background:none}
+/* Glass draws its colours on #bg, so the page is see-through. The root keeps the base colour: when full screen ends for a moment
+   (photo picker), Android shows the root behind the shifted page, and a see-through root shows as a white band. */
+html[data-style=r1ytm]{background:var(--base,#0c0a0c)}
 [data-style=r1ytm] footer{background:none}
 [data-style=r1ytm] :is(#box,.card,#down,#sug){background:color-mix(in srgb,var(--gt,#282828) var(--ga,50%),transparent);border:1px solid var(--line);-webkit-backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));box-shadow:0 8px 32px rgb(0 0 0/.3),inset 0 1px 0 color-mix(in srgb,#fff var(--gr,8%),transparent)}
 [data-style=r1ytm] #sug{border-radius:var(--r);margin-bottom:8px}[data-style=r1ytm] .docked #box,[data-style=r1ytm] #box:has(#cmds:not([hidden])){background:rgb(34 34 36/.78)}

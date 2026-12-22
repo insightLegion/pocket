@@ -161,6 +161,7 @@ These are the hard parts on Android Chrome.
   - in all other cases, uses it at most once each time Pocket opens, on your first tap;
   - waits 2 seconds after a picker closes before it does anything.
 - If the status bar comes back after you add a photo, your installed app is from before the manifest asked for full screen. Remove Pocket from the home screen and install it again. Settings → Full screen tells you which mode you have.
+- **No white band**: the glass design draws its colours on a layer behind a see-through page. The page root keeps the base colour, so when full screen ends for a moment (photo picker), the gap shows that colour, not white.
 - **Top bar in the camera row**: in full screen, the top bar sits level with the front camera.
 
 ## Settings
@@ -201,6 +202,7 @@ File browser:
 - It lists and downloads anything that your user can read.
 - A download uses a ticket that works for 10 minutes.
 - Folders are zipped while they are sent.
+- **Back**: Android's back gesture on a folder's or file's options, a picture or a delete question goes back to the tree (`subSheet` in `app.js`), not out of Files.
 - **Picture preview**: tap the name of a PNG, JPEG, GIF, WebP, AVIF, BMP or ICO file to see it. SVG files are only downloaded, because an SVG opened on its own can run script.
 - **Delete permanently**: in the "…" menu of a file or folder. A second tap confirms it. There is no bin. Pocket refuses `/`, top-level folders such as `/usr`, your home folder and any folder above it (`keepSafe` in `items.mjs`).
 

@@ -354,8 +354,13 @@ function photos(i, tool) {
   }
   return row
 }
+// A sheet opened from another one (Files → a folder's options) keeps a way back. Android's back gesture
+// cancels the open sheet; for these it goes back one step instead of closing everything.
+let sheetBack = null
+const subSheet = (back, t, ...kids) => { sheet(t, ...kids); sheetBack = back }
+$('sheet').addEventListener('cancel', e => { if (!sheetBack) return; e.preventDefault(); const f = sheetBack; sheetBack = null; f() })
 function sheet(t, ...kids) {
-  menuDraw = null; kids = kids.filter(Boolean); closing = false
+  sheetBack = null; menuDraw = null; kids = kids.filter(Boolean); closing = false
   if (inBar || panel === 'bar') {
     const same = panel === 'bar' && $('dockhead').dataset.t === t, x = el('button', { className: 'ic', onclick: close }, icon('M6 6l12 12M18 6L6 18')); x.setAttribute('aria-label', 'Close')
     const find = kids.filter(k => k.matches('.find')), rest = kids.filter(k => !find.includes(k) && !k.shut)
@@ -842,13 +847,13 @@ const sizeOf = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n 
 const join = (d, n) => (d === '/' ? '' : d) + '/' + n
 // Tap a picture's name in Files to see it; the server shows only real picture types in place.
 const PIC = /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i
-async function picView(p, back) { try { const u = await req('ticket', { path: p, view: true }); sheet(base(p), el('img', { src: u, className: 'full', alt: base(p) }), btn('sec', 'Download', () => { download(p); back() }), btn('sec', 'Back', back)) } catch (e) { toast(e.message) } }
+async function picView(p, back) { try { const u = await req('ticket', { path: p, view: true }); subSheet(back, base(p), el('img', { src: u, className: 'full', alt: base(p) }), btn('sec', 'Download', () => { download(p); back() }), btn('sec', 'Back', back)) } catch (e) { toast(e.message) } }
 async function download(p) { try { const u = await req('ticket', { path: p }), a = el('a', { href: u, download: '' }); document.body.append(a); a.click(); a.remove(); toast(`Downloading ${base(p)}`) } catch (e) { toast(e.message) } }
 function workIn(p) { close(); side(false); if (!wide.matches) showFiles(false); store.set('cwd', short(p)); newChat(); toast(`New chats start in ${short(p)}`) }
 const openDirs = new Set()
 // Permanent delete, after a second tap: there is no bin.
 function delSheet(p, dir, after) {
-  sheet(`Delete ${base(p)}?`, el('p', { textContent: `${short(p)}${dir ? ' and everything in it' : ''} will be deleted permanently. This cannot be undone.` }),
+  subSheet(after, `Delete ${base(p)}?`, el('p', { textContent: `${short(p)}${dir ? ' and everything in it' : ''} will be deleted permanently. This cannot be undone.` }),
     btn('pri danger-fill', 'Delete permanently', async () => { try { await req('rmPath', { path: p }); openDirs.delete(p); toast(`Deleted ${base(p)}`); after() } catch (e) { toast(e.message) } }), btn('sec', 'Back', after))
 }
 async function filesSheet(at = cwd) {
@@ -861,11 +866,11 @@ async function filesSheet(at = cwd) {
   const rows = d => [...d.rows.map(r => node(join(d.path, r.name), r)), d.rows.length ? null : el('div', { className: 'hint', textContent: 'Empty folder' }), d.more ? el('div', { className: 'hint', textContent: `${d.more} more are not shown` }) : null].filter(Boolean)
   const node = (p, r) => {
     const name = el('span', { className: 'nm', textContent: r.name })
-    if (!r.dir) { const g = el('button', { className: 'ic', onclick: () => download(p) }, icon('M12 4v11M7 11l5 5 5-5M5 20h14')); g.setAttribute('aria-label', 'Download ' + r.name); const o = el('button', { className: 'ic', onclick: () => sheet(r.name, el('p', { textContent: short(p) }), r.file ? btn('sec', 'Download', () => { download(p); back() }) : null, btn('sec danger', 'Delete permanently', () => delSheet(p, false, back)), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); o.setAttribute('aria-label', 'Options for file ' + r.name); const info = [el('span', { className: 'tw' }), name, el('small', { textContent: r.file ? sizeOf(r.size) : r.link ? 'broken link' : 'special file' })]; return el('div', { className: 'node' }, r.file && PIC.test(r.name) ? el('button', { onclick: () => picView(p, back), ariaLabel: 'Show ' + r.name }, ...info) : el('div', {}, ...info), r.file ? g : null, o) }
+    if (!r.dir) { const g = el('button', { className: 'ic', onclick: () => download(p) }, icon('M12 4v11M7 11l5 5 5-5M5 20h14')); g.setAttribute('aria-label', 'Download ' + r.name); const o = el('button', { className: 'ic', onclick: () => subSheet(back, r.name, el('p', { textContent: short(p) }), r.file ? btn('sec', 'Download', () => { download(p); back() }) : null, btn('sec danger', 'Delete permanently', () => delSheet(p, false, back)), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); o.setAttribute('aria-label', 'Options for file ' + r.name); const info = [el('span', { className: 'tw' }), name, el('small', { textContent: r.file ? sizeOf(r.size) : r.link ? 'broken link' : 'special file' })]; return el('div', { className: 'node' }, r.file && PIC.test(r.name) ? el('button', { onclick: () => picView(p, back), ariaLabel: 'Show ' + r.name }, ...info) : el('div', {}, ...info), r.file ? g : null, o) }
     const kids = el('div', { className: 'kids', hidden: true }), b = el('button', {}, el('span', { className: 'tw' }, icon('M9 6l6 6-6 6')), name)
     const show = async o => { b.setAttribute('aria-expanded', o); kids.hidden = !o; o ? openDirs.add(p) : openDirs.delete(p); if (o && !kids.children.length) { kids.replaceChildren(el('div', { className: 'hint', textContent: 'Loading…' })); try { kids.replaceChildren(...rows(await req('dir', { path: p, hidden }))) } catch (e) { kids.replaceChildren(); show(false); toast(/EACCES/.test(e.message) ? 'You do not have permission to open this folder' : e.message) } } }
     b.onclick = () => show(kids.hidden); b.setAttribute('aria-expanded', 'false')
-    const more = el('button', { className: 'ic', onclick: () => sheet(r.name, el('p', { textContent: short(p) }), btn('pri', 'Work in this folder', () => workIn(p)), btn('sec', 'Go into this folder', () => { if (!pop) close(); filesSheet(p) }), btn('sec', 'Download as zip', () => { download(p); back() }), btn('sec danger', 'Delete permanently', () => delSheet(p, true, back)), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); more.setAttribute('aria-label', 'Options for folder ' + r.name)
+    const more = el('button', { className: 'ic', onclick: () => subSheet(back, r.name, el('p', { textContent: short(p) }), btn('pri', 'Work in this folder', () => workIn(p)), btn('sec', 'Go into this folder', () => { if (!pop) close(); filesSheet(p) }), btn('sec', 'Download as zip', () => { download(p); back() }), btn('sec danger', 'Delete permanently', () => delSheet(p, true, back)), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); more.setAttribute('aria-label', 'Options for folder ' + r.name)
     if (openDirs.has(p)) show(true)
     return el('div', {}, el('div', { className: 'node' }, b, more), kids)
   }
