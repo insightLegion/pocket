@@ -13,7 +13,7 @@ button,input,textarea{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;cursor:pointer;text-align:left;touch-action:manipulation}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
-main{height:var(--vh,100dvh);display:flex;flex-direction:column;position:relative;max-width:820px;margin:auto}
+main{height:calc(var(--vh,100dvh) + var(--kbfix,0px));display:flex;flex-direction:column;position:relative;max-width:820px;margin:auto}
 header{display:flex;align-items:center;gap:4px;padding:calc(var(--top) + 4px) 8px 4px;flex:none}
 .ic{width:44px;height:44px;display:grid;place-items:center;border-radius:var(--s);flex:none;position:relative}
 .ic:active,.chip:active,.row1:active{background:var(--user)}
@@ -358,7 +358,14 @@ html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24
 #tok{display:inline-flex;align-items:center;gap:2px}#box .row #tok{padding:0 7px}#tok[hidden]{display:none}#tok svg{width:11px;height:11px;stroke-width:2.2}
 @media(max-width:380px){#box .row #tok{padding:0 4px;gap:1px}#tok svg{width:9px;height:9px}}
 #box .row .sp{display:none}   /* Send already sits at the right (margin-left:auto); the spacer only added a gap */
-/* glass (r1ytm): a rim lit from above and a faint sheen on the frosted panels; the header is a glass bar the chat scrolls under */
-[data-style=r1ytm] :is(#box,.card,#down,#sug,#jobs,.hcard,.hact,.where){border-color:rgb(255 255 255/.14);background-image:linear-gradient(160deg,rgb(255 255 255/.07),transparent 45%);box-shadow:0 10px 34px rgb(0 0 0/.3),inset 0 1px 0 color-mix(in srgb,#fff calc(var(--gr,8%)*3),transparent),inset 0 -1px 0 rgb(255 255 255/.04)}
-[data-style=r1ytm] main>header{position:absolute;top:0;left:0;right:0;margin-inline:auto;z-index:4;background:color-mix(in srgb,var(--gt,#282828) var(--ga,50%),transparent) linear-gradient(180deg,rgb(255 255 255/.05),transparent);border-bottom:1px solid var(--line);-webkit-backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));backdrop-filter:blur(var(--gb,28px)) saturate(var(--gs,200%));box-shadow:0 6px 24px rgb(0 0 0/.22)}
-[data-style=r1ytm] #scroll{padding-top:calc(var(--top) + 62px)}[data-style=r1ytm] .user{top:calc(var(--top) + 56px)}
+/* glass (r1ytm), in the shapes of the iOS 26 apps: frosted and see-through panels with a light edge and a bright top rim.
+   Header: round glass buttons and a glass title pill floating over the chat, with a soft blurred fade behind them. */
+[data-style=r1ytm]{--glass:color-mix(in srgb,var(--gt,#282828) calc(var(--ga,50%)*.55),transparent);--frost:blur(var(--gb,28px)) saturate(var(--gs,200%)) brightness(1.06);--rim:inset 0 1px 0 color-mix(in srgb,#fff calc(var(--gr,8%)*3.5),transparent),inset 0 -.5px 0 rgb(255 255 255/.06),inset 0 0 0 .5px rgb(255 255 255/.05)}
+[data-style=r1ytm] :is(#box,.card,#down,#sug,#jobs,.hcard,.hact,.where,header .ic,header #title){background:var(--glass) linear-gradient(170deg,rgb(255 255 255/.09),rgb(255 255 255/.02) 50%,transparent);border:1px solid rgb(255 255 255/.15);-webkit-backdrop-filter:var(--frost);backdrop-filter:var(--frost);box-shadow:0 8px 28px rgb(0 0 0/.28),var(--rim)}
+[data-style=r1ytm] #box{border-radius:26px}[data-style=r1ytm] #box .chip{border-radius:999px;background:rgb(255 255 255/.08)}[data-style=r1ytm] .go{border-radius:50%}
+[data-style=r1ytm] main>header{position:absolute;top:0;left:0;right:0;margin-inline:auto;z-index:4;background:none;padding-bottom:10px}
+[data-style=r1ytm] main>header::before{content:"";position:absolute;inset:0 0 -14px;z-index:-1;pointer-events:none;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);background:linear-gradient(color-mix(in srgb,var(--base,#0c0a0c) 55%,transparent),transparent);-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+[data-style=r1ytm] header .ic{width:40px;height:40px;border-radius:50%;box-shadow:0 4px 16px rgb(0 0 0/.25),var(--rim)}[data-style=r1ytm] header .hr{gap:6px}
+[data-style=r1ytm] header #title{border-radius:999px;padding:3px 16px;min-height:40px;box-shadow:0 4px 16px rgb(0 0 0/.25),var(--rim)}
+[data-style=r1ytm] #scroll{padding-top:calc(var(--top) + 64px)}[data-style=r1ytm] .user{top:calc(var(--top) + 58px)}
+@media(prefers-reduced-transparency:reduce){[data-style=r1ytm]{--glass:color-mix(in srgb,var(--gt,#282828) 92%,#000)}}
