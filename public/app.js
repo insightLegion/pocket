@@ -11,7 +11,8 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('pocket.' + k)) ?? d } catch { return d } }, set: (k, v) => { try { localStorage.setItem('pocket.' + k, JSON.stringify(v)) } catch {} } }
 const MODES = { default: ['Ask first', 'Claude asks before edits and commands'], acceptEdits: ['Accept edits', 'Edits files freely, asks before other commands'], plan: ['Plan', 'Reads and plans, changes nothing'], auto: ['Auto', 'Claude runs most things, with a safety check on each'], bypassPermissions: ['Bypass', 'Runs everything without asking, this chat only'] }
 
-let ws, up = false, list = [], models = store.get('models', []), id = null, cwd = store.get('cwd', '~/sync'), st = {}, commands = [], asks = [], where = null
+const START = '~/temp-use/temp'   // where new chats start until you pick a folder
+let ws, up = false, list = [], models = store.get('models', []), id = null, cwd = store.get('cwd', START), st = {}, commands = [], asks = [], where = null
 let mode = store.get('mode', 'default'), model = store.get('model', ''), effort = store.get('effort', ''), fast = store.get('fast', false), think = store.get('think', true), marks = [], files = [], showOld = false, inText = null, pics = [], tools = new Map(), partial = null, liveEl = null, loaded = 0, pending = null, n = 0, stick = true, title = ''
 
 // ---------- connection ----------
@@ -99,7 +100,7 @@ const on = {
 const take = s => { if (s.live) { mode = s.mode; model = s.model; effort = s.effort; fast = s.fast; think = s.think } }
 const picks = () => { mode = store.get('mode', 'default'); model = store.get('model', ''); effort = store.get('effort', ''); fast = store.get('fast', false); think = store.get('think', true) }
 let cmdErr = '', turnAt = 0
-async function probe() { const c = cwd; cmdErr = ''; if (!commands.length) commands = store.get('cmds.' + c, []); try { const r = await req('probe', { cwd: c }); store.set('cmds.' + c, r); if (c === cwd && !(st.live && commands.length)) commands = r } catch (e) { if (c === cwd) cmdErr = e.message } if (c === cwd) { drawCmds(); menuDraw?.() } }
+async function probe() { const c = cwd; cmdErr = ''; if (!commands.length) commands = store.get('cmds.' + c, []); try { const r = await req('probe', { cwd: c }); store.set('cmds.' + c, r); if (c === cwd && !(st.live && commands.length)) commands = r } catch (e) { if (c === cwd) cmdErr = e.message; if (c === cwd && /^No such folder/.test(e.message) && c !== '~') { const to = c === START ? '~' : START; toast(`${short(c)} is gone, so new chats start in ${to}`); cwd = to; store.set('cwd', to); if (!id) hello(); paint(); return probe() } } if (c === cwd) { drawCmds(); menuDraw?.() } }
 const failSend = t => { pending = null; paint(); toast(t) }
 let tt; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true }, 5000) }
 
@@ -324,7 +325,7 @@ function openChat(to, push = true) {
   $('text').value = store.get('draft.' + to, ''); grow(); tx({ t: 'open', id: to }); loadMarks(); drawList(); paint()
 }
 function newChat(push = true) {
-  reset(); id = null; title = ''; cwd = store.get('cwd', '~/sync'); picks(); matchVs(); tx({ t: 'leave' }); probe(); side(false)
+  reset(); id = null; title = ''; cwd = store.get('cwd', START); picks(); matchVs(); tx({ t: 'leave' }); probe(); side(false)
   if (push && location.hash) history.pushState({}, '', location.pathname)
   $('text').value = store.get('draft.new', ''); grow(); hello(); drawList(); paint()
 }
