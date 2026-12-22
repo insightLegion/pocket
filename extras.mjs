@@ -136,6 +136,18 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       await fsp.rm(f, { recursive: true }).catch(e => { throw new Error(e.code === 'EACCES' || e.code === 'EPERM' ? 'You do not have permission to delete this' : e.message) })
       return { path: f, dir: st.isDirectory() }
     },
+    // Files → a folder's upload button: saves a file into that folder. Never overwrites; a taken name gets " (1)", " (2)"…
+    async putFile({ dir, name, data }) {
+      const d = checkDir(dir), base = path.basename(String(name || '')).replace(/[\x00-\x1f]/g, '')
+      if (!base || base === '.' || base === '..') throw new Error('Bad file name')
+      const buf = Buffer.from(String(data), 'base64'); if (buf.length > 25 << 20) throw new Error('Files can be up to 25 MB')
+      const ext = path.extname(base), stem = base.slice(0, base.length - ext.length)
+      for (let n = 0; n < 100; n++) {
+        const f = path.join(d, n ? `${stem} (${n})${ext}` : base)
+        try { await fsp.writeFile(f, buf, { flag: 'wx' }); return f } catch (e) { if (e.code !== 'EEXIST') throw new Error(e.code === 'EACCES' ? 'You do not have permission to write in this folder' : e.message) }
+      }
+      throw new Error('Too many files with this name')
+    },
     async upload({ name, data }) {
       const buf = Buffer.from(String(data), 'base64'); if (buf.length > 25 << 20) throw new Error('Files can be up to 25 MB')
       const dir = path.join(STATE, 'uploads', randomUUID().slice(0, 8)); await fsp.mkdir(dir, { recursive: true, mode: 0o700 })

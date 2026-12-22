@@ -729,7 +729,7 @@ async function addPics(files) {
   }
   drawPics(); paint()
 }
-function drawPics() { $('chips').replaceChildren(...files.map(f => { const b = el('button', { textContent: f.name + '  ×', onclick: () => { files = files.filter(x => x !== f); drawPics(); paint() } }); b.setAttribute('aria-label', 'Remove ' + f.name); return b })); $('pics').replaceChildren(...pics.map(p => { const b = el('button', { onclick: () => { pics = pics.filter(x => x !== p); drawPics(); paint() } }, el('img', { src: p.src, alt: '' })); b.setAttribute('aria-label', 'Remove photo'); return b })); foot() }
+function drawPics() { $('chips').replaceChildren(...files.map(f => { const b = el('button', { textContent: f.name + '  ×', onclick: () => { files = files.filter(x => x !== f); drawPics(); paint() } }); b.setAttribute('aria-label', 'Remove ' + f.name); return b })); $('pics').replaceChildren(...pics.map(p => { const drop = () => { pics = pics.filter(x => x !== p); drawPics(); paint() }; return el('div', { className: 'pic' }, el('button', { onclick: () => sheet('Photo', el('img', { src: p.src, className: 'full', alt: 'Photo' }), btn('sec danger', 'Remove', () => { drop(); close() }), done()), ariaLabel: 'See photo' }, el('img', { src: p.src, alt: '' })), el('button', { className: 'x', onclick: drop, ariaLabel: 'Remove photo', textContent: '×' })) })); foot() }
 
 // ---------- files in messages ----------
 // A command can start anywhere in the message: "/" at the start or after a space, up to the cursor.
@@ -851,6 +851,24 @@ async function picView(p, back) { try { const u = await req('ticket', { path: p,
 async function download(p) { try { const u = await req('ticket', { path: p }), a = el('a', { href: u, download: '' }); document.body.append(a); a.click(); a.remove(); toast(`Downloading ${base(p)}`) } catch (e) { toast(e.message) } }
 function workIn(p) { close(); side(false); if (!wide.matches) showFiles(false); store.set('cwd', short(p)); newChat(); toast(`New chats start in ${short(p)}`) }
 const openDirs = new Set()
+// A folder's upload button: pick files on the phone and save them into that folder.
+let upIn
+function uploadTo(dir, after) {
+  if (!upIn) { upIn = el('input', { type: 'file', multiple: true, hidden: true }); document.body.append(upIn) }
+  upIn.onchange = async () => {
+    const fs = [...upIn.files]; upIn.value = ''; picking = 0; let n = 0
+    for (const f of fs) {
+      if (f.size > 25 * 2 ** 20) { toast(`${f.name} is larger than 25 MB`); continue }
+      try {
+        toast(`Uploading ${f.name}…`)
+        const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(new Error(`Could not read ${f.name}`)); r.readAsDataURL(f) })
+        await req('putFile', { dir, name: f.name, data }); n++
+      } catch (e) { toast(e.message) }
+    }
+    if (n) { toast(`Uploaded ${n} file${n > 1 ? 's' : ''} to ${base(dir)}`); openDirs.add(dir); after() }
+  }
+  picking = Date.now(); upIn.click()
+}
 // Permanent delete, after a second tap: there is no bin.
 function delSheet(p, dir, after) {
   subSheet(after, `Delete ${base(p)}?`, el('p', { textContent: `${short(p)}${dir ? ' and everything in it' : ''} will be deleted permanently. This cannot be undone.` }),
@@ -871,8 +889,9 @@ async function filesSheet(at = cwd) {
     const show = async o => { b.setAttribute('aria-expanded', o); kids.hidden = !o; o ? openDirs.add(p) : openDirs.delete(p); if (o && !kids.children.length) { kids.replaceChildren(el('div', { className: 'hint', textContent: 'Loading…' })); try { kids.replaceChildren(...rows(await req('dir', { path: p, hidden }))) } catch (e) { kids.replaceChildren(); show(false); toast(/EACCES/.test(e.message) ? 'You do not have permission to open this folder' : e.message) } } }
     b.onclick = () => show(kids.hidden); b.setAttribute('aria-expanded', 'false')
     const more = el('button', { className: 'ic', onclick: () => subSheet(back, r.name, el('p', { textContent: short(p) }), btn('pri', 'Work in this folder', () => workIn(p)), btn('sec', 'Go into this folder', () => { if (!pop) close(); filesSheet(p) }), btn('sec', 'Download as zip', () => { download(p); back() }), btn('sec danger', 'Delete permanently', () => delSheet(p, true, back)), btn('sec', 'Back', back)) }, icon('M5 12h.01M12 12h.01M19 12h.01')); more.setAttribute('aria-label', 'Options for folder ' + r.name)
+    const up = el('button', { className: 'ic', onclick: () => uploadTo(p, back), ariaLabel: 'Upload files into ' + r.name }, icon('M12 20V9M7 13l5-5 5 5M5 4h14'))
     if (openDirs.has(p)) show(true)
-    return el('div', {}, el('div', { className: 'node' }, b, more), kids)
+    return el('div', {}, el('div', { className: 'node' }, b, up, more), kids)
   }
   const inHome = d.path === d.home || d.path.startsWith(d.home + '/'), parts = (inHome ? d.path.slice(d.home.length) : d.path).split('/').filter(Boolean), crumbs = el('div', { className: 'crumbs' })
   const steps = [...(inHome ? [['/', '/'], ['~', d.home]] : [['/', '/']])]; for (const x of parts) steps.push([x, join(steps.at(-1)[1], x)])

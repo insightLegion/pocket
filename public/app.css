@@ -91,7 +91,7 @@ textarea::placeholder,input::placeholder{color:var(--dim);opacity:1}
 .go:disabled{background:var(--user);color:var(--dim)}#stop{background:var(--ink);color:var(--bg)}#stop rect{fill:currentColor}
 #pics{display:flex;gap:8px;overflow-x:auto}#pics:not(:empty){padding:6px}
 #pics button{position:relative;flex:none}#pics img{width:60px;height:60px;object-fit:cover;border-radius:var(--s);display:block}
-#pics button::after{content:"×";position:absolute;top:2px;right:2px;width:20px;height:20px;line-height:19px;text-align:center;border-radius:50%;background:#000a;color:#fff;font-size:14px}
+#pics .pic{position:relative;flex:none}#pics .pic>button:first-child{display:block}#pics .x{position:absolute;top:0;right:0;width:28px;height:28px;padding:4px;display:grid;place-items:center;background:none;color:#fff;font-size:14px;line-height:1}#pics .x::before{content:"";position:absolute;inset:4px;border-radius:50%;background:#000a;z-index:-1}#pics .x{z-index:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--R);padding:14px;margin-bottom:8px;max-height:62vh;overflow-y:auto}
 .card h2{font-size:16px;font-weight:600;margin:0 0 6px;line-height:1.35;overflow-wrap:anywhere}.card p{margin:0 0 8px;color:var(--dim);font-size:14px;overflow-wrap:anywhere}
 .card pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow-y:auto;margin-bottom:10px}
