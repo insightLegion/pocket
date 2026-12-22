@@ -230,7 +230,7 @@ function hello() {
 function drawHome() {
   const box = $('homeIn'); if (!box) return
   const all = (list.length ? list : store.get('homeList', [])).filter(s => !s.archived).sort((a, b) => b.at - a.at)
-  const need = all.filter(s => s.asks), busy = all.filter(s => (s.busy || s.jobs) && !s.asks), rest = all.filter(s => !s.asks && !s.busy && !s.jobs).slice(0, 1)
+  const need = all.filter(s => s.asks), busy = all.filter(s => (s.busy || s.jobs) && !s.asks), rest = all.filter(s => !s.asks && !s.busy && !s.jobs).slice(0, 4)
   const row = s => { const k = s.asks ? 'ask' : s.busy || s.jobs ? 'busy' : s.unread ? 'new1' : '', d = k === 'ask' ? clawd('wave') : k === 'busy' ? clawd('type') : k && el('span', { className: 'st ' + k })
     return el('button', { className: 'hrow', onclick: () => openChat(s.id) }, d || null, el('span', { className: 'ht' }, el('b', { textContent: s.title }), el('small', { textContent: [s.asks ? 'Waiting for you' : s.busy ? 'Working' : s.unread && !s.jobs ? 'New reply' : '', s.jobs ? `${s.jobs} task${s.jobs > 1 ? 's' : ''} running` : '', short(s.cwd), s.where ? `in ${s.where}` : ''].filter(Boolean).join(' · ') })), el('time', { textContent: ago(s.at) })) }
   const sec = (t, kids, cls = '') => kids.length ? el('section', { className: 'hsec ' + cls }, el('h3', { textContent: t }), el('div', { className: 'hcard' }, ...kids)) : null
@@ -240,7 +240,7 @@ function drawHome() {
   const acts = el('div', { className: 'hacts' }, act('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'Files', openFiles), code ? act('M8 7l-5 5 5 5M16 7l5 5-5 5', 'VS Code', () => open(code, '_blank', 'noopener')) : null, act('M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4', 'Settings', () => settings()))
   const app = matchMedia('(display-mode:standalone),(display-mode:fullscreen)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent)
   const pin = !app && !store.get('pinned', false) && (askInstall || ios) ? el('div', { className: 'hcard hpin' }, el('span', { className: 'ht' }, el('b', { textContent: 'Pin Pocket to this device' }), el('small', { textContent: askInstall ? 'It opens in its own window, with its own icon' : 'Tap Share, then Add to Home Screen' })), askInstall ? btn('pri', 'Pin', async () => { const e = askInstall; askInstall = null; e.prompt(); if ((await e.userChoice).outcome === 'accepted') store.set('pinned', true); drawHome() }) : null, btn('mini', 'Not now', () => { store.set('pinned', true); drawHome() })) : null
-  box.replaceChildren(...[pin, acts, sec('Needs you', need.map(row), 'hot'), sec('Working now', busy.map(row)), sec('Usage', lim, 'use'), el('div', { className: 'hgrid' }, ...[sec('Continue', rest.map(row)), el('div', {}, ...[sec('Start in a folder', dirs), ].filter(Boolean))].filter(Boolean))].filter(Boolean))
+  box.replaceChildren(...[pin, acts, sec('Needs you', need.map(row), 'hot'), sec('Working now', busy.map(row)), sec('Usage', lim, 'use'), el('div', { className: 'hgrid' }, ...[sec('Recents', rest.map(row)), el('div', {}, ...[sec('Start in a folder', dirs), ].filter(Boolean))].filter(Boolean))].filter(Boolean))
   fitHome()
 }
 // Plan limits take a moment to read, so the last values stay on screen meanwhile.
@@ -518,6 +518,17 @@ function range(t, get, set, min, max, step, unit) {
   return el('div', { className: 'line rng' }, el('span', { className: 'lbl' }, t), val, inp)
 }
 const pick = (accept, f) => { const i = el('input', { type: 'file', accept }); i.onchange = () => i.files[0] && f(i.files[0]); i.click() }
+// Liquid glass: a lens map drawn once on the phone; the phone's GPU bends the page behind each glass panel near its edges.
+// Chromium only (backdrop-filter with an SVG filter); other browsers keep the plain frosted glass.
+if (navigator.userAgentData) {
+  const n = 128, c = Object.assign(document.createElement('canvas'), { width: n, height: n }), x = c.getContext('2d'), img = x.createImageData(n, n), band = 0.22
+  const push = t => t < band ? (1 - t / band) ** 2 : 0   // 1 at the edge, 0 from `band` inwards
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const u = i / (n - 1), v = j / (n - 1); img.data.set([128 + 127 * (push(u) - push(1 - u)), 128 + 127 * (push(v) - push(1 - v)), 128, 255], 4 * (j * n + i)) }
+  x.putImageData(img, 0, 0)
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true'); svg.style.cssText = 'position:absolute;width:0;height:0'
+  svg.innerHTML = `<filter id="lq" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage href="${c.toDataURL()}" preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="26" xChannelSelector="R" yChannelSelector="G"/></filter>`
+  document.body.append(svg); document.documentElement.classList.toggle('lq', store.get('lens', true))
+}
 const isGlass = () => store.get('style', 'claude') === 'r1ytm'
 // Change the look: the page fades to the new colours.
 const look = (k, v, again) => { const go = () => { store.set(k, v); applyTheme(); if (again) redraw() }; document.startViewTransition && !still() ? document.startViewTransition(go) : go() }
@@ -557,7 +568,7 @@ function themesPage() {
 function glassPage() {
   const g = (k, v) => { store.set('glass', { ...part('glass', LOOK.GLASS), [k]: v }); applyTheme() }, G = part('glass', LOOK.GLASS)
   const c = card(range('Opacity', () => G.alpha, v => g('alpha', v), 10, 95, 1, '%'), range('Blur', () => G.blur, v => g('blur', v), 0, 60, 1, 'px'), range('Colour boost', () => G.sat, v => g('sat', v), 100, 240, 5, '%'),
-    range('Edge light', () => G.rim, v => g('rim', v), 0, 40, 1, '%'), range('Corner radius', () => G.radius, v => g('radius', v), 6, 30, 1, 'px'), line('Default glass', '', btn('mini', 'Reset', () => look('glass', {}, true))))
+    range('Edge light', () => G.rim, v => g('rim', v), 0, 40, 1, '%'), range('Corner radius', () => G.radius, v => g('radius', v), 6, 30, 1, 'px'), navigator.userAgentData ? flip('Liquid lens', 'Bends the page behind the glass near its edges. Turn off if the glass stops blurring', () => store.get('lens', true), v => { store.set('lens', v); document.documentElement.classList.toggle('lq', v) }) : null, line('Default glass', '', btn('mini', 'Reset', () => look('glass', {}, true))))
   if (!isGlass()) c.classList.add('dim')
   return [glassOnly(), c]
 }
