@@ -336,3 +336,6 @@ html.kb footer{padding-bottom:6px}html.kb #text{min-height:4.4em}
 main>header:not(.chat) #find{display:none}
 /* The keyboard covers the page (VirtualKeyboard API): sheets such as Find sit on top of it. */
 html.kb dialog{margin-bottom:var(--kb,0px);max-height:calc(var(--vh,100dvh) - 24px)}
+
+/* The message bar's chips never cut off: on a phone they get tighter instead. */
+#box .row .chip{flex:none}#box .row #model{flex:0 1 auto}@media(max-width:440px){#box .row{gap:0}#box .row .ic{width:32px}#box .row .chip{padding:0 4px;font-size:12px}#box .row .go{width:36px;margin-left:2px}}

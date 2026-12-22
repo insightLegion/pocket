@@ -389,6 +389,7 @@ $('mode').onclick = () => fromBar('mode', modeSheet)
 function setMode(k) { mode = k; if (k !== 'bypassPermissions') store.set('mode', k); if (st.live) tx({ t: 'mode', id, mode: k }); paint() }
 function askBypass() { sheet('Turn on Bypass?', el('p', { textContent: 'Claude will run any command and change any file on this box without asking, including deleting things or pushing code. Text in a web page or file could also trick it into doing harm. It stays on for this chat until you change it.' }), btn('sec danger', 'Turn on for this chat', () => { close(); setMode('bypassPermissions') }), btn('pri', 'Cancel', close)) }
 const EFFORT = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
+const SHORT = { low: 'Low', medium: 'Med', high: 'High', xhigh: 'XH', max: 'Max' }   // the message bar has room for a few letters
 const info = v => models.find(m => (m.value === 'default' ? '' : m.value) === v)
 const toggle = (t, d, on, f, off) => { const b = el('button', { className: 'tog', disabled: !!off, onclick: () => f(!on) }, el('span', {}, t, el('small', { textContent: d })), el('i')); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', on); return b }
 const keepOpen = (t, d, sel, f) => { const b = opt(t, d, sel, () => {}); b.onclick = f; return b }
@@ -907,7 +908,7 @@ const limitPct = (u, name) => u?.limits?.find(l => l.name === name)?.percent
 function useTile() {
   const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models')
   $('use').lastElementChild.textContent = u ? (h == null && w == null ? 'No limits now' : [h != null ? `5 h ${Math.round(h)}%` : '', w != null ? `Week ${Math.round(w)}%` : ''].filter(Boolean).join('\n')) : '…'
-  const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${num(t.fresh)} tok`
+  const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${usd(t.usd)}`
   $('use').classList.toggle('hot', Math.max(h || 0, w || 0) >= 80)
 }
 async function tiles() {
@@ -936,8 +937,9 @@ $('termtab').onclick = () => window.open(TERM, '_blank')
 document.body.dataset.files = filesPos()
 const compact = () => { T.value.trim() ? toast('Send or clear your message first') : go({ t: 'send', id, cwd, text: '/compact', mode, model, effort, fast, think, images: [] }) }
 const contextSheet = () => loadSheet('Context', 'context', { id, model: st.live ? undefined : st.last?.model }, c => { if (id && !st.live) store.set(maxKey(), c.max); const now = ctxNow() || { used: c.total, percent: c.percent }; return sheet('Context', el('p', { textContent: `${num(now.used)} of ${num(c.max)} tokens (${Math.round(now.percent)}%)` }), bar(now.percent), now.used !== c.total ? el('p', { className: 'hint', textContent: `Measured from the last request. The parts below are Claude Code's estimate (${num(c.total)} in all).` }) : null, ...c.parts.map(p => kv(p.name, num(p.tokens))), c.auto ? el('p', { className: 'hint', textContent: `Older messages are summarized automatically near ${num(c.auto)}.` }) : null, id ? btn('pri', 'Compact now', () => { close(); compact() }) : null, done()) })
+const usd = n => '$' + (n >= 100 ? Math.round(n) : (n || 0).toFixed(2))
 const today = () => new Date().toLocaleDateString('sv')
-const tokenRows = () => { const d = store.get('tokens', null)?.days || [], top = Math.max(1, ...d.map(x => x.fresh)); return d.length ? [h3('Tokens, last 7 days'), ...d.slice().reverse().flatMap(x => [kv(x.day === today() ? 'Today' : x.day.slice(5), `${num(x.fresh)} new · ${num(x.cached)} from cache`), bar(100 * x.fresh / top)])] : [] }
+const tokenRows = () => { const d = store.get('tokens', null)?.days || [], top = Math.max(0.01, ...d.map(x => x.usd || 0)); return d.length ? [h3('Cost at API prices, last 7 days'), ...d.slice().reverse().flatMap(x => [kv(x.day === today() ? 'Today' : x.day.slice(5), `${usd(x.usd)} · ${num(x.fresh)} new · ${num(x.cached)} cached`), bar(100 * (x.usd || 0) / top)])] : [] }
 const usageSheet = () => loadSheet('Account and usage', 'usage', here(), u => sheet('Account and usage', ...tokenRows(), ...(u.limits.length ? u.limits.flatMap(l => [kv(l.name, `${Math.round(l.percent)}%${l.resets ? ', resets ' + clock(l.resets) : ''}`), bar(l.percent)]) : [el('p', { textContent: 'No limits are in use right now.' })]), u.email ? kv('Account', u.email) : null, u.plan ? kv('Plan', u.plan) : null, u.lines ? kv('Lines changed in this run', `+${u.lines[0]} −${u.lines[1]}`) : null, kv('Claude Code', u.version || ''), kv('Folder', short(cwd)), id ? kv('Chat ID', id) : null, done()))
 function mcpSheet() {
   const names = { connected: 'Connected', failed: 'Failed', 'needs-auth': 'Needs sign-in. Do this in a terminal with /mcp', pending: 'Still connecting', disabled: 'Off' }
@@ -1089,7 +1091,7 @@ function paint() {
   $('title').children[1].textContent = (id && where ? `Open in ${where} · ` : st.tasks ? `${st.tasks} in background · ` : (ctxNow()?.percent ?? st.percent) >= 50 ? `${Math.round(ctxNow()?.percent ?? st.percent)}% of context used · ` : '') + short(cwd)
   $('sug').hidden = !(st.suggestion && st.live && !st.busy && !has && !asks.length); if ($('sug').lastElementChild.textContent !== (st.suggestion || '')) $('sug').lastElementChild.textContent = st.suggestion || ''
   $('mode').textContent = MODES[mode]?.[0] || mode; $('mode').classList.toggle('danger', mode === 'bypassPermissions')
-  const cur = info(model); $('model').textContent = [cur?.value === 'default' ? cur.description.split(' · ')[0] || 'Default' : cur?.name || model || 'Default', effort && cur?.efforts?.includes(effort) ? EFFORT[effort] : '', fast && cur?.fast ? 'Fast' : ''].filter(Boolean).join(' · ')
+  const cur = info(model); $('model').textContent = [cur?.value === 'default' ? cur.description.split(' · ')[0] || 'Default' : cur?.name || model || 'Default', effort && cur?.efforts?.includes(effort) ? SHORT[effort] : '', fast && cur?.fast ? '⚡' : ''].filter(Boolean).join('·')
   $('send').disabled = !up || !has || !!pending
   $('stop').hidden = !(st.busy && st.live); $('send').hidden = !$('stop').hidden && !has
   paintWork()

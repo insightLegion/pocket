@@ -1,7 +1,7 @@
 // Run: npm test. One sample per transcript shape Claude Code writes; each broke the display at least once.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toItems, ctxUsed, picLinks, addTokens } from './items.mjs'
+import { toItems, ctxUsed, picLinks, addTokens, cost } from './items.mjs'
 
 const user = (content, extra = {}) => toItems({ type: 'user', uuid: 'u1', timestamp: '2026-12-21T17:44:22.664Z', message: { role: 'user', content }, ...extra })
 const img = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } }
@@ -61,5 +61,13 @@ test('a Playwright screenshot result counts its linked picture file', () => {
 test('tokens per day count each reply once', () => {
   const l = JSON.stringify({ type: 'assistant', timestamp: '2026-12-22T10:00:00', message: { id: 'm1', usage: { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 } } })
   const days = {}; addTokens(l + '\n' + l + '\n', { last: null }, days)
-  assert.deepEqual(days, { '2026-12-22': { fresh: 15, cached: 100 } })
+  assert.deepEqual(days, { '2026-12-22': { fresh: 15, cached: 100, usd: cost(undefined, { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 }) } })
+})
+
+test('cost uses the model price, the cache write lifetime and fast mode', () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`)
+  near(cost('claude-opus-5-5', { input_tokens: 1e6, output_tokens: 1e6 }), 24)
+  near(cost('claude-sonnet-5-5', { cache_read_input_tokens: 1e6, cache_creation: { ephemeral_1h_input_tokens: 1e6, ephemeral_5m_input_tokens: 0 } }), 0.1 + 4)
+  near(cost('claude-haiku-4-5-20251001', { cache_creation_input_tokens: 1e6 }), 1.25)
+  near(cost('claude-opus-5-5', { output_tokens: 1e6, speed: 'fast' }), 40)
 })

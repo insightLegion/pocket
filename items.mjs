@@ -55,6 +55,15 @@ export function rawItems(m) {
 // Tokens the last request sent, plus its reply: what the context holds now. Claude Code's own estimate misses parts of it.
 export const ctxUsed = u => u ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0) : 0
 
+// API list prices, $ per million tokens: [input, output, cache read]. Cache writes cost 1.25x input (5 min) or 2x (1 hour).
+// Checked 22 Dec 2026 against the Claude API pricing table. shortcut: update when prices change; unknown models count as Opus 5.5.
+const PRICES = [[/fable-5-2|mythos-5-2/, 8, 40, 0.2], [/fable-5-1|mythos-5-1/, 10, 50, 0.25], [/fable-5|mythos-5/, 10, 50, 1], [/opus-5-5/, 4, 20, 0.2],
+  [/opus-(5|4-[5-8])/, 5, 25, 0.5], [/sonnet-5-5/, 2, 10, 0.1], [/sonnet-5/, 2, 10, 0.2], [/sonnet-4/, 3, 15, 0.3], [/haiku-5-5/, 0.1, 0.5, 0.01], [/haiku-4/, 1, 5, 0.1]]
+export function cost(model, u) {
+  const [, i, o, r] = PRICES.find(p => p[0].test(model || '')) || PRICES[3], w = u.cache_creation
+  const h1 = w ? w.ephemeral_1h_input_tokens || 0 : 0, m5 = w ? w.ephemeral_5m_input_tokens || 0 : u.cache_creation_input_tokens || 0
+  return ((u.input_tokens || 0) * i + (u.output_tokens || 0) * o + (u.cache_read_input_tokens || 0) * r + m5 * i * 1.25 + h1 * i * 2) / 1e6 * (u.speed === 'fast' ? 2 : 1)
+}
 // Tokens per local day from transcript lines. One reply is saved as several lines with the same message id: count it once.
 export function addTokens(text, seen, days) {
   for (const l of text.split('\n')) {
@@ -64,7 +73,8 @@ export function addTokens(text, seen, days) {
     if (!u || !m.timestamp || (mid && seen.last === mid)) continue     // a reply's lines come one after another
     seen.last = mid
     const d = new Date(m.timestamp), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    const x = days[day] ||= { fresh: 0, cached: 0 }
+    const x = days[day] ||= { fresh: 0, cached: 0, usd: 0 }
+    x.usd += cost(m.message.model, u)
     x.fresh += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); x.cached += u.cache_read_input_tokens || 0
   }
 }
