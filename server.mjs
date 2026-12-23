@@ -114,14 +114,18 @@ async function history(id) {
   if (h?.f === f) try { if (grow(h)) { hist.delete(id); hist.set(id, h); return h.items } } catch {}
   const size = fs.statSync(f).size, back = Math.max(0, size - (8 << 20))     // the chain's end, read from the last 8 MB
   if (hist.has(id)) { console.warn('history: full read of', id); tidy() }   // a rewind or a compact
+  // Over 64 MB the SDK may read and parse the whole file (about 2.5 times its size in memory). Read only the last 64 MB
+  // instead, 1 MB at a time. A compact or a rewind in that part breaks the chain; then the SDK reads it (it starts at the compact).
+  // shortcut: such a chat shows only what its last 64 MB hold; add "show earlier" if that is too little.
+  if (size > 64 << 20) try { const t = { f, pos: size - (64 << 20), last: null, recent: [], items: [], seen: new Set() }; if (grow(t)) return keep(id, t) } catch {}
   h = { f, pos: size, last: null, recent: [] }
   lines(f, back, (buf, a, b) => { if (buf.compare(CHAIN, 0, CHAIN.length, a, a + CHAIN.length) === 0) try { const j = JSON.parse(buf.toString('utf8', a, b)); if (!j.isSidechain) { h.last = j.uuid; h.recent.push(j.uuid); if (h.recent.length > 50) h.recent.shift() } } catch {} })
   h.items = (await getSessionMessages(id)).flatMap(toItems); h.seen = new Set(h.items.slice(-300).map(i => i.u))
   try { grow(h) } catch {}                                  // lines written while the SDK read
-  // Keep the chats a screen is showing (a phone and a PC may show two); drop the rest, so memory stays at what is on screen.
-  hist.delete(id); hist.set(id, h); for (const k of hist.keys()) if (k !== id && ![...clients].some(c => c.watch === k)) hist.delete(k)
-  return h.items
+  return keep(id, h)
 }
+// Keep the chats a screen is showing (a phone and a PC may show two); drop the rest, so memory stays at what is on screen.
+function keep(id, h) { hist.delete(id); hist.set(id, h); for (const k of hist.keys()) if (k !== id && ![...clients].some(c => c.watch === k)) hist.delete(k); return h.items }
 
 // ---------- sessions open in another program (VS Code, a terminal) ----------
 function openElsewhere() {
@@ -547,9 +551,11 @@ const api = {
 function sameOrigin(req) {
   try {
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase()
-    return !!host && new URL(req.headers.origin).host.toLowerCase() === host
+    // The name must also be one we know: a web page can point a made-up name at 127.0.0.1 (DNS rebinding) and pass the first check.
+    return !!host && new URL(req.headers.origin).host.toLowerCase() === host && HOSTS.has(new URL('http://' + host).hostname)
   } catch { return false }
 }
+const HOSTS = new Set(['home.s1d.me', '127.0.0.1', 'localhost', '[::1]', ...String(process.env.POCKET_HOSTS || '').split(/[\s,]+/).filter(Boolean).map(h => h.toLowerCase())])
 const wss = new WebSocketServer({ noServer: true, maxPayload: 40 << 20 })
 server.on('upgrade', (req, sock, head) => {
   if (!sameOrigin(req)) { console.warn('refused websocket from origin', req.headers.origin); sock.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return }

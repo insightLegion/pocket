@@ -8,7 +8,7 @@ for (const k of ['live', 'work', 'queued']) held[k] = document.getElementById(k)
 // Each prompt and everything after it form one turn, so the prompt sticks until its own answer ends.
 const tail = () => { const t = $('log').querySelector(':scope>.turn:last-child'); (t || $('scroll')).append(held.live, held.work, held.queued) }
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n }
-const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('pocket.' + k)) ?? d } catch { return d } }, set: (k, v) => { try { localStorage.setItem('pocket.' + k, JSON.stringify(v)) } catch {} } }
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('pocket.' + k)) ?? d } catch { return d } }, set: (k, v) => { try { v == null || v === '' ? localStorage.removeItem('pocket.' + k) : localStorage.setItem('pocket.' + k, JSON.stringify(v)) } catch {} } }   // empty values are removed, so the storage does not fill
 const MODES = { default: ['Ask first', 'Claude asks before edits and commands'], acceptEdits: ['Accept edits', 'Edits files freely, asks before other commands'], plan: ['Plan', 'Reads and plans, changes nothing'], auto: ['Auto', 'Claude runs most things, with a safety check on each'], bypassPermissions: ['Bypass', 'Runs everything without asking, this chat only'] }
 
 const START = '~/temp-use/temp'   // where new chats start until you pick a folder
@@ -27,11 +27,14 @@ function connect() {
   s.onmessage = e => { seen = Date.now(); const m = JSON.parse(e.data); on[m.t]?.(m) }
   s.onclose = () => {
     if (ws !== s) return
-    up = false; $('net').hidden = false
-    for (const w of waits.values()) w.no(new Error('Connection lost. Try again.')); waits.clear()
-    if (pending) { failSend('Connection lost. Check the chat before you send again.') }
-    paint(); timer = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++))
+    lost(); paint(); timer = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++))
   }
+}
+// Requests and a send that were waiting on a socket that is gone: fail them, so buttons and tiles do not wait for ever.
+function lost() {
+  up = false; $('net').hidden = false
+  for (const w of waits.values()) w.no(new Error('Connection lost. Try again.')); waits.clear()
+  if (pending) failSend('Connection lost. Check the chat before you send again.')
 }
 const vis = () => tx({ t: 'vis', on: !document.hidden })
 let seen = Date.now()
@@ -41,7 +44,7 @@ document.addEventListener('visibilitychange', () => {
   vis(); clearNotes()
   if (document.hidden) return
   if (!up) return connect()
-  const t = Date.now(); tx({ t: 'ping' }); setTimeout(() => { if (seen < t) { const old = ws; ws = null; old.close(); up = false; $('net').hidden = false; connect() } }, 2500)
+  const t = Date.now(); tx({ t: 'ping' }); setTimeout(() => { if (seen < t) { const old = ws; ws = null; old.close(); lost(); connect() } }, 2500)
 })
 
 // Ask the server something and wait for its answer.
@@ -1015,7 +1018,7 @@ async function tiles() {
       if (!document.hidden && up) {
         try { const s = await req('load').catch(() => req('top')), m = 100 * s.mem.used / s.mem.total; farTiles(); $('mon').lastElementChild.textContent = [`cpu ${Math.round(s.cpu)}%, ram ${Math.round(m)}%`, far.H, far.D].filter(Boolean).join('\n'); $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
         if (Date.now() - Math.max(usageTry, store.get('usage', null)?.at || 0) > 60e3) { usageTry = Date.now(); try { const u = await req('usage', { cwd }); store.set('usage', { at: Date.now(), limits: u.limits }) } catch {} }
-        await loadTokens(60e3)
+        await loadTokens()
         useTile(); bell()
       }
       await new Promise(r => setTimeout(r, 3000))
