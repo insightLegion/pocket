@@ -11,7 +11,7 @@ import * as push from './push.mjs'
 import { serveFont } from './gfont.mjs'
 import { makeRpc, download, saved, save } from './extras.mjs'
 import { query, listSessions, getSessionInfo, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk'
-import { cut, slim, toItems, ctxUsed, picLinks, asText, lineMsg, follows } from './items.mjs'
+import { cut, slim, toItems, ctxUsed, picLinks, asText, lines, CHAIN, grow } from './items.mjs'
 
 const PORT = Number(process.env.PORT || 8123)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -73,22 +73,15 @@ function picLine(id, u) {
   const f = transcript(id); if (!f) return null
   let x = picIndex.get(id); if (!x || x.f !== f) picIndex.set(id, x = { f, pos: 0, at: new Map() })
   const size = fs.statSync(f).size
-  if (size > x.pos) {
-    const fd = fs.openSync(f, 'r')
-    try {
-      const buf = Buffer.alloc(size - x.pos); fs.readSync(fd, buf, 0, buf.length, x.pos)
-      let start = 0
-      for (let nl = buf.indexOf(10); nl !== -1; start = nl + 1, nl = buf.indexOf(10, start)) {
-        const line = buf.subarray(start, nl)
-        if (line.includes('"type":"image"') || /\[Screenshot[^\]"]*\]\([^()\s"]+\.(?:png|jpe?g|gif|webp)\)/i.test(line.toString('latin1'))) {
-          // a message sent while Claude was working is saved as an attachment, known to the page by its source_uuid
-          const t = line.toString('latin1')
-          for (const m of [/"uuid":"([0-9a-f-]{36})"/.exec(t), /"source_uuid":"([0-9a-f-]{36})"/.exec(t)]) if (m && !x.at.has(m[1])) x.at.set(own(m[1]), [x.pos + start, nl - start])
-        }
-      }
-      x.pos += start
-    } finally { fs.closeSync(fd) }
-  }
+  // lines() reads 1 MB at a time: a transcript can be hundreds of MB.
+  if (size > x.pos) x.pos = lines(f, x.pos, (buf, a, b, at) => {
+    const line = buf.subarray(a, b)
+    if (line.includes('"type":"image"') || (line.includes('[Screenshot') && /\[Screenshot[^\]"]*\]\([^()\s"]+\.(?:png|jpe?g|gif|webp)\)/i.test(line.toString('latin1')))) {
+      // a message sent while Claude was working is saved as an attachment, known to the page by its source_uuid
+      const t = line.toString('latin1')
+      for (const m of [/"uuid":"([0-9a-f-]{36})"/.exec(t), /"source_uuid":"([0-9a-f-]{36})"/.exec(t)]) if (m && !x.at.has(m[1])) x.at.set(own(m[1]), [at + a, b - a])
+    }
+  })
   const at = x.at.get(u); if (!at) return null
   const fd = fs.openSync(f, 'r'), b = Buffer.alloc(at[1])
   try { fs.readSync(fd, b, 0, at[1], at[0]) } finally { fs.closeSync(fd) }
@@ -114,32 +107,7 @@ function image(req, res) {
 
 // ---------- transcript -> small display items ----------
 // Chats open on a phone are read once with the SDK, then only their new lines: a long chat's transcript is hundreds of MB.
-const hist = new Map()                                     // id -> { f, pos, last, recent, items, seen }, the 3 most recent chats
-function lines(f, pos, each) {                             // each complete line from pos; returns the new position
-  const fd = fs.openSync(f, 'r')
-  try {
-    for (let size = 1 << 20; ;) {
-      const buf = Buffer.alloc(size), got = fs.readSync(fd, buf, 0, size, pos); if (!got) return pos
-      const end = buf.subarray(0, got).lastIndexOf(10) + 1
-      if (!end) { if (got < size) return pos; size *= 2; continue }      // a line longer than the buffer
-      let a = 0; for (let nl = buf.indexOf(10, a); nl !== -1 && nl < end; a = nl + 1, nl = buf.indexOf(10, a)) if (each(buf, a, nl) === false) return -1
-      pos += end; size = 1 << 20
-    }
-  } finally { fs.closeSync(fd) }
-}
-const CHAIN = Buffer.from('{"parentUuid"')
-function grow(h) {
-  if (fs.statSync(h.f).size < h.pos) return false
-  const pos = lines(h.f, h.pos, (buf, a, b) => {
-    if (b - a < CHAIN.length || buf.compare(CHAIN, 0, CHAIN.length, a, a + CHAIN.length) !== 0) return
-    const j = JSON.parse(buf.toString('utf8', a, b)); if (j.isSidechain) return
-    if (h.last && !follows(j, h.last, h.recent)) return false
-    h.last = j.uuid; h.recent.push(j.uuid); if (h.recent.length > 50) h.recent.shift()
-    const m = lineMsg(j); if (m && !h.seen.has(j.uuid)) h.items.push(...toItems(m))
-  })
-  if (pos < 0) return false
-  h.pos = pos; return true
-}
+const hist = new Map()                                     // id -> { f, pos, last, recent, items, seen }, for the chats a screen shows
 async function history(id) {
   const f = transcript(id); if (!f) return (await getSessionMessages(id)).flatMap(toItems)
   let h = hist.get(id)
@@ -150,7 +118,8 @@ async function history(id) {
   lines(f, back, (buf, a, b) => { if (buf.compare(CHAIN, 0, CHAIN.length, a, a + CHAIN.length) === 0) try { const j = JSON.parse(buf.toString('utf8', a, b)); if (!j.isSidechain) { h.last = j.uuid; h.recent.push(j.uuid); if (h.recent.length > 50) h.recent.shift() } } catch {} })
   h.items = (await getSessionMessages(id)).flatMap(toItems); h.seen = new Set(h.items.slice(-300).map(i => i.u))
   try { grow(h) } catch {}                                  // lines written while the SDK read
-  hist.delete(id); hist.set(id, h); if (hist.size > 1) hist.delete(hist.keys().next().value)
+  // Keep the chats a screen is showing (a phone and a PC may show two); drop the rest, so memory stays at what is on screen.
+  hist.delete(id); hist.set(id, h); for (const k of hist.keys()) if (k !== id && ![...clients].some(c => c.watch === k)) hist.delete(k)
   return h.items
 }
 
@@ -226,7 +195,7 @@ function setModels(m) {
 // Ask Claude Code for the commands and models of a folder without starting a chat (no tokens used).
 const probes = new Map()
 function probe(cwd) {
-  const old = probes.get(cwd); if (old && Date.now() - old.at < 5 * 60e3) return old.p
+  const old = probes.get(cwd); if (old && Date.now() - old.at < 60 * 60e3) return old.p   // a folder's commands seldom change; each new look starts Claude Code
   let end
   const q = query({ prompt: (async function* () { await new Promise(r => { end = r }) })(), options: { ...COMMON, cwd, env: cleanEnv(), persistSession: false } })
   ;(async () => { try { for await (const _ of q); } catch {} })()
@@ -352,7 +321,8 @@ class Live {
   planned(m) {
     for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b.type === 'tool_use') {
       if (b.name === 'ScheduleWakeup') this.keepUntil = b.input?.stop ? 0 : Date.now() + (Math.min(3600, Math.max(60, Number(b.input?.delaySeconds) || 0)) + 300) * 1000
-      else if (b.name === 'CronCreate') this.crons++
+      // A one-time task removes itself with no CronDelete. shortcut: it keeps the chat loaded for up to 24 h; read the task's time if that is too long.
+      else if (b.name === 'CronCreate') b.input?.recurring === false ? this.keepUntil = Math.max(this.keepUntil, Date.now() + 24 * 3600e3) : this.crons++
       else if (b.name === 'CronDelete') this.crons = Math.max(0, this.crons - 1)
     }
   }
@@ -556,7 +526,7 @@ const api = {
         const items = await history(m.id)
         const cwd = checkDir(info.cwd)
         l = lives.get(m.id)                      // a second tap may have started it while we were reading
-        if (!l || m.fork) { l = new Live({ id: m.fork ? randomUUID() : m.id, cwd, ...pick, items, resume: m.id, fork: m.fork }); lives.set(l.id, l) } oneLive(l.id)
+        if (!l || m.fork) { l = new Live({ id: m.fork ? randomUUID() : m.id, cwd, ...pick, items: items.slice(), resume: m.id, fork: m.fork }); lives.set(l.id, l) } oneLive(l.id)
       } else { l = new Live({ id: randomUUID(), cwd: checkDir(m.cwd), ...pick }); lives.set(l.id, l); oneLive(l.id) }
       if (c.watch !== l.id) { c.watch = l.id; await snapshot(c, l.id) }
     }

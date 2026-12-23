@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 // Claude Code transcript lines -> the small display items the page draws. No side effects, so tests can load it.
 export const cut = (s, n) => s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s
 export const slim = (v, n = 6000) => typeof v === 'string' ? cut(v, n) : Array.isArray(v) ? v.slice(0, 60).map(x => slim(x, n))
@@ -73,3 +74,31 @@ export const follows = (j, last, recent) => j.parentUuid === last || (recent.inc
 
 // Folders Pocket never deletes: /, a top-level folder such as /usr, your home folder and every folder above it.
 export const keepSafe = (f, home) => f.split('/').filter(Boolean).length < 2 || f === home || home.startsWith(f + '/')
+
+// ---------- reading a transcript from where the last read stopped ----------
+export function lines(f, pos, each) {                             // each complete line from pos (each gets buf, start, end, buf's place in the file); returns the new position
+  const fd = fs.openSync(f, 'r')
+  try {
+    for (let size = 1 << 20; ;) {
+      const buf = Buffer.alloc(size), got = fs.readSync(fd, buf, 0, size, pos); if (!got) return pos
+      const end = buf.subarray(0, got).lastIndexOf(10) + 1
+      if (!end) { if (got < size) return pos; size *= 2; continue }      // a line longer than the buffer
+      let a = 0; for (let nl = buf.indexOf(10, a); nl !== -1 && nl < end; a = nl + 1, nl = buf.indexOf(10, a)) if (each(buf, a, nl, pos) === false) return -1
+      pos += end; size = 1 << 20
+    }
+  } finally { fs.closeSync(fd) }
+}
+export const CHAIN = Buffer.from('{"parentUuid"')
+// New lines of a chat read before: false when they do not follow on (a rewind or a compact), and the chat must be read again.
+export function grow(h) {
+  if (fs.statSync(h.f).size < h.pos) return false
+  const pos = lines(h.f, h.pos, (buf, a, b) => {
+    if (b - a < CHAIN.length || buf.compare(CHAIN, 0, CHAIN.length, a, a + CHAIN.length) !== 0) return
+    const j = JSON.parse(buf.toString('utf8', a, b)); if (j.isSidechain) return
+    if (h.last && !follows(j, h.last, h.recent)) return false
+    h.last = j.uuid; h.recent.push(j.uuid); if (h.recent.length > 50) h.recent.shift()
+    const m = lineMsg(j); if (m && !h.seen.has(j.uuid)) h.items.push(...toItems(m))
+  })
+  if (pos < 0) return false
+  h.pos = pos; return true
+}

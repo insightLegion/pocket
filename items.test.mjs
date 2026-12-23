@@ -80,3 +80,21 @@ test('keepSafe refuses /, top-level folders, home and folders above it', () => {
   for (const f of ['/', '/usr', '/home', '/home/me']) assert.equal(keepSafe(f, home), true, f)
   for (const f of ['/home/me/x', '/home/me/a/b.txt', '/tmp/x', '/home/other', '/home/mex']) assert.equal(keepSafe(f, home), false, f)
 })
+
+// ---------- reading only the new lines of a chat ----------
+import { follows, grow } from './items.mjs'
+test('a line follows the last one, or answers a parallel tool call a few lines back', () => {
+  assert.ok(follows({ parentUuid: 'b' }, 'b', ['a', 'b']))
+  assert.ok(follows({ parentUuid: 'a', message: { content: [{ type: 'tool_result' }] } }, 'b', ['a', 'b']))
+  assert.ok(!follows({ parentUuid: 'a', message: { content: 'typed again' } }, 'b', ['a', 'b']))   // a rewind: read the chat again
+})
+test('grow adds only complete new lines, and stops at a rewind', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pgr-')), 'c.jsonl'), L = (u, p, text) => JSON.stringify({ parentUuid: p, uuid: u, type: 'user', timestamp: '2026-12-23T10:00:00Z', message: { role: 'user', content: text } }) + '\n'
+  fs.writeFileSync(f, L('a', null, 'one')); const h = { f, pos: fs.statSync(f).size, last: 'a', recent: ['a'], items: [], seen: new Set() }
+  fs.appendFileSync(f, L('b', 'a', 'two') + L('c', 'b', 'thr').slice(0, 20))      // the last line is still being written
+  assert.equal(grow(h), true); assert.deepEqual(h.items.map(i => i.text), ['two']); assert.equal(h.last, 'b')
+  fs.appendFileSync(f, L('c', 'b', 'thr').slice(20)); assert.equal(grow(h), true); assert.deepEqual(h.items.map(i => i.text), ['two', 'thr'])
+  fs.appendFileSync(f, L('d', 'a', 'rewound')); assert.equal(grow(h), false); assert.equal(h.items.length, 2)
+  fs.rmSync(path.dirname(f), { recursive: true })
+})

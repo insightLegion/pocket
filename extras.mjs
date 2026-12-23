@@ -15,6 +15,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const MON_HOSTS = ['a5', 'dhanush']   // ssh names in ~/.ssh/config that the Server sheet may read
 const run = (cmd, args, opts) => new Promise(r => execFile(cmd, args, { maxBuffer: 64 << 20, timeout: 20e3, ...opts }, (e, out) => r({ code: e ? e.code ?? 1 : 0, out: out || '' })))
 const MON_EVERY = 5 * 60e3, monCache = new Map()
+let usageKept = null, searching = null
 // Server monitor, like htop: CPU per core and memory from /proc, processes from top's second (instant) frame.
 // host: this box, or the hub / Dhanush's server over ssh.
 async function readTop(host) {
@@ -101,7 +102,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       for (const f of files) for (let d = path.dirname(f); d !== '.' && !dirs.has(d + '/'); d = path.dirname(d)) dirs.add(d + '/')
       return [...files, ...dirs]
     })
-    if (lists.size > 20) lists.clear()
+    lists.clear()                  // one folder's list at a time: up to 60,000 paths each
     lists.set(cwd, { at: Date.now(), p }); return p
   }
   function score(f, q) {
@@ -140,6 +141,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
     },
     async ticket({ path: p, view }) {
       if (!path.isAbsolute(String(p))) throw new Error('Bad path')
+      p = path.resolve(p)                // so that /. or // is seen as /
       const st = await fsp.stat(p).catch(() => null); if (!st) throw new Error('It is no longer there')
       if (!st.isFile() && !st.isDirectory() || p === '/') throw new Error('This cannot be downloaded')
       await fsp.access(p, fs.constants.R_OK).catch(() => { throw new Error('You do not have permission to read this') })
@@ -242,13 +244,20 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       const u = await readUsage(CONFIG, path.join(STATE, 'usage.json'))
       return Object.keys(u.tok).sort().slice(-7).map(day => ({ day, usd: Object.values(u.days[day] || {}).reduce((a, b) => a + b, 0), fresh: u.tok[day][0], cached: u.tok[day][1] }))
     },
+    // Plan limits are the same for the whole account: ask an open chat when there is one, and keep the answer 5 minutes,
+    // so the page's tiles do not start a new Claude Code (~400 MB) each time they look.
     async usage(a) {
-      return withQuery(a, async (q, live) => {
+      const own = a.id && lives.get(a.id)
+      if (!own && usageKept && Date.now() - usageKept.at < MON_EVERY) return usageKept.p
+      const other = own ? null : [...lives.values()].find(l => l.q)
+      const p = withQuery(other ? { id: other.id } : a, async q => { const live = !!own
         const [u, acc, init] = await Promise.all([q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), q.accountInfo(), q.initializationResult()])
         const r = u.rate_limits || {}, names = { five_hour: 'Current 5 hours', seven_day: 'This week, all models', seven_day_opus: 'This week, Opus', seven_day_sonnet: 'This week, Sonnet' }
         return { limits: Object.entries(names).filter(([k]) => r[k]?.utilization != null).map(([k, name]) => ({ name, percent: r[k].utilization, resets: r[k].resets_at })),
           plan: u.subscription_type, email: acc.email, version: init.claude_code_version, cost: live ? u.session.total_cost_usd : null, lines: live ? [u.session.total_lines_added, u.session.total_lines_removed] : null }
       })
+      if (!own) { usageKept = { at: Date.now(), p }; p.catch(() => { usageKept = null }) }
+      return p
     },
     async mcp(a) {
       return withQuery(a, async q => {
@@ -325,7 +334,9 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
     // ---------- list of chats ----------
     async search({ q }) {
       q = String(q || '').trim(); if (q.length < 3) return []
-      const { out } = await run('rg', ['-l', '-i', '-F', '--max-depth', '2', '-g', '*.jsonl', '-e', JSON.stringify(q).slice(1, -1), '--', path.join(CONFIG, 'projects')])
+      searching?.abort(); const ac = searching = new AbortController()       // a new letter stops the last scan of all transcripts
+      const { out } = await run('rg', ['-l', '-i', '-F', '--max-depth', '2', '-g', '*.jsonl', '-e', JSON.stringify(q).slice(1, -1), '--', path.join(CONFIG, 'projects')], { signal: ac.signal })
+      if (ac.signal.aborted) return []
       return out.split('\n').map(f => path.basename(f, '.jsonl')).filter(x => UUID.test(x))
     },
     async archive({ id, on }) { on ? await archiveSession(need(id)) : await unarchiveSession(need(id)); pushList(true) },
