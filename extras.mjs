@@ -216,7 +216,7 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       const procs = frame.slice(h + 1).filter(l => l.trim()).map(l => { const f = l.trim().split(/\s+/); return { pid: f[0], user: f[1], res: f[5], cpu: +f[8], mem: +f[9], time: f[10], cmd: f.slice(11).join(' ') } })
         .filter(p => !p.cmd.startsWith('top -bn2 -d0.5')).slice(0, 40)
       return { cpu: cpus[0], cores: cpus.slice(1), load: fs.readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3), up: +fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0],
-        mem: { total: mem.MemTotal, used: mem.MemTotal - mem.MemAvailable }, swap: { total: mem.SwapTotal, used: mem.SwapTotal - mem.SwapFree }, tasks: (frame[1] || '').replace(/^Tasks:\s*/, ''), procs }
+        mem: { total: mem.MemTotal, used: mem.MemTotal - mem.MemAvailable, free: mem.MemFree, avail: mem.MemAvailable, cache: (mem.Buffers || 0) + mem.Cached + mem.SReclaimable, shared: mem.Shmem }, swap: { total: mem.SwapTotal, used: mem.SwapTotal - mem.SwapFree }, tasks: (frame[1] || '').replace(/^Tasks:\s*/, ''), procs }
     },
     // Tokens used per day over all chats, read from the transcripts. Only new bytes are read on each call.
     async tokens() {

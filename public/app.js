@@ -950,6 +950,10 @@ function monDraw(s) {
     el('div', { className: 'cores' }, ...s.cores.map((p, i) => core(String(i), p))),
     kv('CPU', `${Math.round(s.cpu)}% of ${s.cores.length} cores`), pctBar(s.cpu),
     kv('Memory', `${gb(s.mem.used)} / ${gb(s.mem.total)} GB`), pctBar(100 * s.mem.used / s.mem.total),
+    // used = total - available; the cache is counted as free because the kernel gives it back when a program asks.
+    s.mem.avail != null ? kv('Left', `${gb(s.mem.avail)} GB (${gb(s.mem.free)} GB empty + cache that can be freed)`) : null,
+    s.mem.cache != null ? kv('Cache', `${gb(s.mem.cache)} GB of files and kernel data`) : null,
+    s.mem.shared != null ? kv('Shared', `${(s.mem.shared / 2 ** 20).toFixed(1)} MB between processes`) : null,
     s.swap.total ? kv('Swap', `${gb(s.swap.used)} / ${gb(s.swap.total)} GB`) : null,
     // Load average = programs running or waiting for a core; shown against the number of cores so it reads as "how busy".
     kv('Load', (() => { const n = s.cores.length, l = +s.load[0], w = l < n * .7 ? 'Light' : l <= n ? 'Busy' : 'Overloaded'; return `${w}: ${l.toFixed(1)} of ${n} cores in use` })()),
