@@ -11,6 +11,7 @@ import { query, getSessionInfo, getSessionMessages, getSubagentMessages, forkSes
 const HOME = os.homedir()
 const STATE = process.env.POCKET_STATE || path.join(HOME, '.local/state/pocket')
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const MON_HOSTS = ['a5', 'dhanush']   // ssh names in ~/.ssh/config that the Server sheet may read
 const run = (cmd, args, opts) => new Promise(r => execFile(cmd, args, { maxBuffer: 64 << 20, timeout: 20e3, ...opts }, (e, out) => r({ code: e ? e.code ?? 1 : 0, out: out || '' })))
 async function replaceFile(file, text) { const t = `${file}.${randomUUID().slice(0, 8)}.tmp`; await fsp.writeFile(t, text, { mode: (await fsp.stat(file).catch(() => null))?.mode ?? 0o600 }); await fsp.rename(t, file) }
 
@@ -207,16 +208,23 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       return { cpu: d > 0 ? Math.max(0, Math.min(100, 100 * (1 - (now[0] - was[0]) / d))) : 0, mem: { total: mem.MemTotal, used: mem.MemTotal - mem.MemAvailable } }
     },
     // Server monitor, like htop: CPU per core and memory from /proc, processes from top's second (instant) frame.
-    async top() {
-      const cpu = () => fs.readFileSync('/proc/stat', 'utf8').split('\n').filter(l => /^cpu\d* /.test(l)).map(l => { const v = l.trim().split(/\s+/).slice(1).map(Number); return [v[3] + v[4], v.reduce((x, y) => x + y, 0)] })
-      const a = cpu(), { out } = await run('top', ['-bn2', '-d0.5', '-w512', '-c', '-o', '%MEM']), b = cpu()
+    // host: this box, or the hub / Dhanush's server over ssh (one shared connection, kept 60 s).
+    async top({ host } = {}) {
+      if (host && !MON_HOSTS.includes(host)) throw new Error('Unknown server')
+      const sh = 'cat /proc/stat; echo @@; top -bn2 -d0.5 -w512 -c -o %MEM; echo @@; cat /proc/stat; echo @@; cat /proc/meminfo; echo @@; cat /proc/loadavg; echo @@; cat /proc/uptime'
+      const { code, out } = host ? await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', '-o', 'ControlMaster=auto', '-o', `ControlPath=/tmp/pocket-ssh-${host}`, '-o', 'ControlPersist=60', host, sh], { timeout: 15e3 }) : await run('sh', ['-c', sh])
+      const [s1, tp, s2, mi, la, ut] = out.split('\n@@\n')
+      if (ut == null) throw new Error(host ? `Cannot reach ${host} (ssh exit ${code})` : 'Cannot read the server')
+      const cpu = t => t.split('\n').filter(l => /^cpu\d* /.test(l)).map(l => { const v = l.trim().split(/\s+/).slice(1).map(Number); return [v[3] + v[4], v.reduce((x, y) => x + y, 0)] })
+      const a = cpu(s1), b = cpu(s2)
       const cpus = b.map(([idle, all], i) => { const d = all - a[i][1]; return d > 0 ? Math.max(0, Math.min(100, 100 * (1 - (idle - a[i][0]) / d))) : 0 })
-      const mem = Object.fromEntries(fs.readFileSync('/proc/meminfo', 'utf8').split('\n').filter(Boolean).map(l => [l.split(':')[0], parseInt(l.split(':')[1]) * 1024]))
-      const frame = out.slice(out.lastIndexOf('top - ')).split('\n'), h = frame.findIndex(l => /^\s*PID\s+USER/.test(l))
+      const mem = Object.fromEntries(mi.split('\n').filter(Boolean).map(l => [l.split(':')[0], parseInt(l.split(':')[1]) * 1024]))
+      const frame = tp.slice(tp.lastIndexOf('top - ')).split('\n'), h = frame.findIndex(l => /^\s*PID\s+USER/.test(l))
       const procs = frame.slice(h + 1).filter(l => l.trim()).map(l => { const f = l.trim().split(/\s+/); return { pid: f[0], user: f[1], res: f[5], cpu: +f[8], mem: +f[9], time: f[10], cmd: f.slice(11).join(' ') } })
-        .filter(p => !p.cmd.startsWith('top -bn2 -d0.5')).slice(0, 40)
-      return { cpu: cpus[0], cores: cpus.slice(1), load: fs.readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3), up: +fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0],
-        mem: { total: mem.MemTotal, used: mem.MemTotal - mem.MemAvailable, free: mem.MemFree, avail: mem.MemAvailable, cache: (mem.Buffers || 0) + mem.Cached + mem.SReclaimable, shared: mem.Shmem }, swap: { total: mem.SwapTotal, used: mem.SwapTotal - mem.SwapFree }, tasks: (frame[1] || '').replace(/^Tasks:\s*/, ''), procs }
+        .filter(p => !p.cmd.startsWith('top -bn2 -d0.5') && !p.cmd.includes('echo @@')).slice(0, 40)
+      return { cpu: cpus[0], cores: cpus.slice(1), load: la.split(' ').slice(0, 3), up: +ut.split(' ')[0],
+        mem: { total: mem.MemTotal, used: mem.MemTotal - mem.MemAvailable, free: mem.MemFree, avail: mem.MemAvailable, files: (mem.Buffers || 0) + mem.Cached, slab: mem.SReclaimable, shared: mem.Shmem },
+        swap: { total: mem.SwapTotal, used: mem.SwapTotal - mem.SwapFree }, tasks: (frame[1] || '').replace(/^Tasks:\s*/, ''), procs }
     },
     // Tokens used per day over all chats, read from the transcripts. Only new bytes are read on each call.
     async tokens() {

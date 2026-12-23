@@ -383,3 +383,7 @@ html:not([data-style=r1ytm]):is([data-head=float],[data-head=curve]) main>header
 html[data-head=float] main>header{top:calc(var(--top) + 6px);width:calc(100% - 16px);border-radius:22px;padding-top:4px;padding-bottom:4px}
 html[data-head=curve] main>header{top:0;border-top:0;border-radius:0 0 24px 24px}
 html:is([data-head=float],[data-head=curve]) #scroll{padding-top:calc(var(--top) + 70px)}html:is([data-head=float],[data-head=curve]) .user{top:calc(var(--top) + 64px)}
+
+/* Server sheet: memory bar in parts */
+.mbar{display:flex}.mbar i.mc{background:color-mix(in oklab,var(--acc) 38%,var(--user))}
+.mkey{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 var(--i) 10px;font-size:12.5px;color:var(--dim)}.mkey b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(--user);border:1px solid var(--line)}.mkey b.mu{background:var(--acc);border:0}.mkey b.mc{background:color-mix(in oklab,var(--acc) 38%,var(--user));border:0}

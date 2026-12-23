@@ -949,11 +949,14 @@ function monDraw(s) {
   return [
     el('div', { className: 'cores' }, ...s.cores.map((p, i) => core(String(i), p))),
     kv('CPU', `${Math.round(s.cpu)}% of ${s.cores.length} cores`), pctBar(s.cpu),
-    kv('Memory', `${gb(s.mem.used)} / ${gb(s.mem.total)} GB`), pctBar(100 * s.mem.used / s.mem.total),
-    // used = total - available; the cache is counted as free because the kernel gives it back when a program asks.
-    s.mem.avail != null ? kv('Left', `${gb(s.mem.avail)} GB (${gb(s.mem.free)} GB empty + cache that can be freed)`) : null,
-    s.mem.cache != null ? kv('Cache', `${gb(s.mem.cache)} GB of files and kernel data`) : null,
-    s.mem.shared != null ? kv('Shared', `${(s.mem.shared / 2 ** 20).toFixed(1)} MB between processes`) : null,
+    // One bar for all of memory: programs, then cache (files and kernel data the kernel gives back on demand), then empty.
+    ...(() => { const m = s.mem, cache = Math.max(0, m.avail - m.free), seg = (w, c) => { const i = el('i', { className: c }); i.style.width = 100 * w / m.total + '%'; return i }
+      const key = (c, t, n) => el('span', {}, el('b', { className: c }), `${t} ${gb(n)}`)
+      return [kv('Memory', `${gb(m.used + cache)} / ${gb(m.total)} GB with cache`), el('div', { className: 'bar mbar' }, seg(m.used, 'mu'), seg(cache, 'mc')),
+        el('div', { className: 'mkey' }, key('mu', 'Programs', m.used), key('mc', 'Cache', cache), key('', 'Empty', m.free)),
+        kv('Left', `${gb(m.avail)} GB (empty + cache that can be freed)`),
+        m.files != null ? kv('Cache', `${gb(m.files)} GB files + ${gb(m.slab)} GB kernel data`) : null,
+        kv('Shared', `${(m.shared / 2 ** 20).toFixed(1)} MB between processes`)] })(),
     s.swap.total ? kv('Swap', `${gb(s.swap.used)} / ${gb(s.swap.total)} GB`) : null,
     // Load average = programs running or waiting for a core; shown against the number of cores so it reads as "how busy".
     kv('Load', (() => { const n = s.cores.length, l = +s.load[0], w = l < n * .7 ? 'Light' : l <= n ? 'Busy' : 'Overloaded'; return `${w}: ${l.toFixed(1)} of ${n} cores in use` })()),
@@ -961,9 +964,11 @@ function monDraw(s) {
     procTable(s.procs)]
 }
 async function monSheet() {
-  const box = el('div', { className: 'mon' }, el('p', { textContent: 'Reading the server…' })); sheet('Server', box)
+  const box = el('div', { className: 'mon' }, el('p', { textContent: 'Reading the server…' }))
+  const pick = segment('Server', [['', 'This box'], ['a5', 'Hub'], ['dhanush', 'Dhanush']], () => store.get('monHost', ''), v => { store.set('monHost', v); box.replaceChildren(el('p', { textContent: 'Reading the server…' })) })
+  sheet('Server', el('div', { className: 'line' }, pick), box)
   while (box.isConnected) {
-    if (!document.hidden) try { const s = await req('top'); if (box.isConnected) { const x = box.querySelector('.pscroll')?.scrollLeft || 0; box.replaceChildren(...monDraw(s).filter(Boolean)); const w = box.querySelector('.pscroll'); if (w) w.scrollLeft = x } } catch (e) { box.replaceChildren(el('p', { textContent: e.message })) }
+    if (!document.hidden) try { const host = store.get('monHost', ''), s = await req('top', host ? { host } : {}); if (host !== store.get('monHost', '')) continue; if (box.isConnected) { const x = box.querySelector('.pscroll')?.scrollLeft || 0; box.replaceChildren(...monDraw(s).filter(Boolean)); const w = box.querySelector('.pscroll'); if (w) w.scrollLeft = x } } catch (e) { box.replaceChildren(el('p', { textContent: e.message })) }
     await new Promise(r => setTimeout(r, 2000))
   }
 }
