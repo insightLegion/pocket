@@ -961,6 +961,7 @@ function monDraw(s) {
     // Load average = programs running or waiting for a core; shown against the number of cores so it reads as "how busy".
     kv('Load', (() => { const n = s.cores.length, l = +s.load[0], w = l < n * .7 ? 'Light' : l <= n ? 'Busy' : 'Overloaded'; return `${w}: ${l.toFixed(1)} of ${n} cores in use` })()),
     kv('Running for', `${d ? d + ' days ' : ''}${h} h`), kv('Tasks', s.tasks),
+    s.at ? kv('Checked', `${Math.round((Date.now() - s.at) / 60e3)} min ago (every 5 min)`) : null,
     procTable(s.procs)]
 }
 async function monSheet() {
