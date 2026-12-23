@@ -67,6 +67,8 @@ const server = http.createServer((req, res) => {
 // Served as files the browser keeps for good (a message's pictures never change). Each transcript is indexed once,
 // then only its new lines are read: message id -> where its line is, so one picture costs one small read.
 const picIndex = new Map()
+// A match cut out of a long line stays tied to that whole line in memory (a 1 MB picture line per message). Copy it into a string of its own.
+const own = t => Buffer.from(t, 'latin1').toString('latin1')
 function picLine(id, u) {
   const f = transcript(id); if (!f) return null
   let x = picIndex.get(id); if (!x || x.f !== f) picIndex.set(id, x = { f, pos: 0, at: new Map() })
@@ -81,7 +83,7 @@ function picLine(id, u) {
         if (line.includes('"type":"image"') || /\[Screenshot[^\]"]*\]\([^()\s"]+\.(?:png|jpe?g|gif|webp)\)/i.test(line.toString('latin1'))) {
           // a message sent while Claude was working is saved as an attachment, known to the page by its source_uuid
           const t = line.toString('latin1')
-          for (const m of [/"uuid":"([0-9a-f-]{36})"/.exec(t), /"source_uuid":"([0-9a-f-]{36})"/.exec(t)]) if (m && !x.at.has(m[1])) x.at.set(m[1], [x.pos + start, nl - start])
+          for (const m of [/"uuid":"([0-9a-f-]{36})"/.exec(t), /"source_uuid":"([0-9a-f-]{36})"/.exec(t)]) if (m && !x.at.has(m[1])) x.at.set(own(m[1]), [x.pos + start, nl - start])
         }
       }
       x.pos += start
