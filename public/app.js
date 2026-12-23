@@ -300,7 +300,7 @@ function drawList() {
     if (d !== day) box.append(el('h3', { textContent: day = d }))
     const b = el('button', { className: 'row1' + (s.unread ? ' un' : ''), onclick: () => { side(false); openChat(s.id) } }, el('div', { className: 't' }, el('span', { textContent: s.title }), s.asks || s.busy || s.jobs || s.unread ? el('i', { textContent: s.asks ? 'Waiting' : s.busy || s.jobs ? 'Working' : 'New' }) : null), el('small', { textContent: short(s.cwd) + (s.where ? ` · open in ${s.where}` : '') }))
     if (s.id === id) b.setAttribute('aria-current', 'true')
-    const dots = el('button', { className: 'ic', onclick: () => chatSheet(s) }, icon('M5 12h.01M12 12h.01M19 12h.01')); dots.setAttribute('aria-label', 'Options for ' + s.title)
+    const dots = el('button', { className: 'ic dots', onclick: () => chatSheet(s) }, icon('M5 12h.01M12 12h.01M19 12h.01')); dots.setAttribute('aria-label', 'Options for ' + s.title)
     box.append(el('div', { className: 'r' }, b, dots))
   }
   if (!f) { const n = list.filter(s => s.archived).length; if (n || showOld) box.append(el('button', { className: 'more', textContent: showOld ? 'Back to current chats' : `Archived (${n})`, onclick: () => { showOld = !showOld; drawList() } })) }
@@ -1027,8 +1027,19 @@ const TERM = '/term/'
 $('term').onclick = () => {
   const f = $('termf')
   if (!f.src) { f.onload = () => { let ok = false; try { ok = f.contentDocument?.location.href.includes(TERM) } catch {} $('termno').hidden = ok; f.hidden = !ok }; f.src = TERM }
-  $('termd').showModal(); f.focus()
+  $('termd').showModal(); $('termin').focus()
 }
+// Typing line under the terminal: the text stays on this device until Enter, so the slow way to the box costs one trip per line, not per key.
+// ↑ and ↓ bring back earlier lines from this device. The ttyd page gives its terminal as window.term.
+const termLog = store.get('termLog', []); let termAt = termLog.length
+const toTerm = s => { const t = $('termf').contentWindow?.term; if (!t) return toast('The terminal is not ready yet'); t.input ? t.input(s) : t._core.coreService.triggerDataEvent(s, true) }
+$('termline').onsubmit = e => { e.preventDefault(); const v = $('termin').value; toTerm(v + '\r'); if (v.trim() && termLog.at(-1) !== v) { termLog.push(v); termLog.splice(0, termLog.length - 200); store.set('termLog', termLog) } termAt = termLog.length; $('termin').value = '' }
+$('termin').onkeydown = e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('termline').requestSubmit() }
+  else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !$('termin').value.includes('\n')) { e.preventDefault(); termAt = Math.max(0, Math.min(termLog.length, termAt + (e.key === 'ArrowUp' ? -1 : 1))); $('termin').value = termLog[termAt] ?? '' }
+  else if (e.key === 'Tab') { e.preventDefault(); toTerm($('termin').value + '\t'); $('termin').value = '' }      // completion happens on the box
+}
+$('termc').onclick = () => toTerm('\x03')
 $('termx').onclick = () => $('termd').close()
 $('termtab').onclick = () => window.open(TERM, '_blank')
 document.body.dataset.files = filesPos()

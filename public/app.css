@@ -404,3 +404,14 @@ main>header.chat{display:grid}main>header.chat>#find{grid-column:1;justify-self:
 html:is([data-style=r1ytm],[data-head=float],[data-head=curve]) #scroll{-webkit-mask-image:linear-gradient(transparent calc(var(--top) + 56px),#000 calc(var(--top) + 92px));mask-image:linear-gradient(transparent calc(var(--top) + 56px),#000 calc(var(--top) + 92px))}
 }
 @media(min-width:1000px){#sheet.wide{max-width:820px;max-height:92dvh}}
+#termline{display:flex;align-items:flex-end;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}#termin{flex:1;resize:none;min-height:40px;max-height:30vh;padding:9px 12px;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--ink);font:16px/1.4 var(--mono);outline:0}#termline .sec{min-height:40px;padding:0 12px;font:600 14px var(--mono)}#termline .go{width:40px;height:40px;flex:none}
+
+/* Sidebar chats: the whole row is one rounded pill (hover, open chat); bold dots that show on hover on a PC and stay on a phone. */
+#list h3{font:600 11.5px var(--sans);letter-spacing:.04em;text-transform:uppercase;margin:16px 12px 6px}
+#list .r{align-items:center;border-radius:12px;transition:background-color .15s}#list .r .row1{background:none!important;border-radius:12px}
+#list .r:has([aria-current]){background:color-mix(in oklab,var(--ink) 10%,transparent)}#list [aria-current]{background:none}
+#list .t span{font-weight:500}#list .row1 small{font-size:12.5px;margin-top:1px}
+#list .t i{padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--acc) 16%,transparent);font:600 11px var(--sans)}
+#list .r .dots{flex:none;width:32px;height:32px;min-height:32px;margin-right:4px;border-radius:10px;color:var(--ink);opacity:.55}#list .dots svg{width:20px;height:20px;stroke-width:3.2}
+#list .r .dots:hover,#list .r .dots:focus-visible{opacity:1;background:color-mix(in oklab,var(--ink) 14%,transparent)}
+@media(hover:hover){#list .r:hover{background:color-mix(in oklab,var(--ink) 7%,transparent)}#list .r .dots{opacity:0}#list .r:is(:hover,:focus-within,:has([aria-current])) .dots{opacity:.8}}

@@ -59,7 +59,7 @@
     <input id="file" type="file" accept="image/*" multiple hidden><input id="any" type="file" multiple hidden>
   </footer>
 </main>
-<dialog id="termd" aria-label="Terminal"><div class="th"><b>Terminal</b><button id="termtab" class="sec">Open in a tab</button><button id="termx" class="ic" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><iframe id="termf" title="Terminal"></iframe><p id="termno" hidden>The terminal page does not allow being shown inside Pocket. Use Open in a tab.</p></dialog>
+<dialog id="termd" aria-label="Terminal"><div class="th"><b>Terminal</b><button id="termtab" class="sec">Open in a tab</button><button id="termx" class="ic" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><iframe id="termf" title="Terminal"></iframe><form id="termline"><textarea id="termin" rows="1" placeholder="Type here, Enter sends" aria-label="Line for the terminal" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send"></textarea><button type="button" id="termc" class="sec" aria-label="Stop the program (Ctrl+C)">^C</button><button class="go" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form><p id="termno" hidden>The terminal page does not allow being shown inside Pocket. Use Open in a tab.</p></dialog>
 <dialog id="sheet"><div id="sheetin"></div></dialog>
 <dialog id="set" aria-label="Settings"><div id="setin"></div></dialog>
 <div id="toast" role="alert" hidden></div>
