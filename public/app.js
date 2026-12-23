@@ -1029,20 +1029,9 @@ async function tiles() {
 const TERM = '/term/'
 $('term').onclick = () => {
   const f = $('termf')
-  if (!f.src) { f.onload = () => { let ok = false; try { ok = f.contentDocument?.location.href.includes(TERM) } catch {} $('termno').hidden = ok; f.hidden = !ok }; f.src = TERM }
-  $('termd').showModal(); $('termin').focus()
+  if (!f.src) { f.onload = () => { let ok = false; try { ok = f.contentDocument?.location.href.includes(TERM) } catch {} $('termno').hidden = ok; f.hidden = !ok }; f.src = TERM + '?pocket' }   // ?pocket: the terminal page shows its key rows on a PC too
+  $('termd').showModal(); f.focus()
 }
-// Typing line under the terminal: the text stays on this device until Enter, so the slow way to the box costs one trip per line, not per key.
-// ↑ and ↓ bring back earlier lines from this device. The ttyd page gives its terminal as window.term.
-const termLog = store.get('termLog', []); let termAt = termLog.length
-const toTerm = s => { const t = $('termf').contentWindow?.term; if (!t) return toast('The terminal is not ready yet'); t.input ? t.input(s) : t._core.coreService.triggerDataEvent(s, true) }
-$('termline').onsubmit = e => { e.preventDefault(); const v = $('termin').value; toTerm(v + '\r'); if (v.trim() && termLog.at(-1) !== v) { termLog.push(v); termLog.splice(0, termLog.length - 200); store.set('termLog', termLog) } termAt = termLog.length; $('termin').value = '' }
-$('termin').onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('termline').requestSubmit() }
-  else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !$('termin').value.includes('\n')) { e.preventDefault(); termAt = Math.max(0, Math.min(termLog.length, termAt + (e.key === 'ArrowUp' ? -1 : 1))); $('termin').value = termLog[termAt] ?? '' }
-  else if (e.key === 'Tab') { e.preventDefault(); toTerm($('termin').value + '\t'); $('termin').value = '' }      // completion happens on the box
-}
-$('termc').onclick = () => toTerm('\x03')
 $('termx').onclick = () => $('termd').close()
 $('termtab').onclick = () => window.open(TERM, '_blank')
 document.body.dataset.files = filesPos()
