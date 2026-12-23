@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { pipeline } from 'node:stream/promises'
 import { keepSafe } from './items.mjs'
 import { usage as readUsage } from './stats.mjs'
 import { query, getSessionInfo, getSessionMessages, getSubagentMessages, forkSession, archiveSession, unarchiveSession, deleteSession } from '@anthropic-ai/claude-agent-sdk'
@@ -75,6 +76,39 @@ export async function download(req, res) {
   res.writeHead(200, { ...head, 'content-length': st.size })
   if (!st.size) { fh.close(); return res.end() }
   const r = fh.createReadStream({ end: st.size - 1 }); r.on('error', () => res.destroy()); res.on('close', () => r.destroy()); r.pipe(res)
+}
+
+// ---------- uploads ----------
+// The other way round: a ticket over the websocket, then the page PUTs the raw file to up/<ticket>.
+// The body goes to disk as it arrives, so the server holds about 64 KB of it at a time, never the whole file.
+const UP_MAX = 200 << 20, ups = new Map()
+async function upOpen(t) {
+  if (!t.dir) {   // for a message: its own folder in STATE/uploads, removed after 7 days
+    const d = path.join(STATE, 'uploads', randomUUID().slice(0, 8)); await fsp.mkdir(d, { recursive: true, mode: 0o700 })
+    const f = path.join(d, t.name); return [await fsp.open(f, 'wx', 0o600), f]
+  }
+  const ext = path.extname(t.name), stem = t.name.slice(0, t.name.length - ext.length)
+  for (let n = 0; n < 100; n++) {   // never overwrites: a taken name gets " (1)", " (2)"…
+    const f = path.join(t.dir, n ? `${stem} (${n})${ext}` : t.name)
+    try { return [await fsp.open(f, 'wx'), f] } catch (e) { if (e.code !== 'EEXIST') throw new Error(e.code === 'EACCES' ? 'You do not have permission to write in this folder' : e.message) }
+  }
+  throw new Error('Too many files with this name')
+}
+export async function upload(req, res) {
+  const id = req.url.split('/')[2], t = ups.get(id); ups.delete(id)   // one use only
+  const fail = (code, text) => { req.resume(); if (!res.headersSent) res.writeHead(code, { 'content-type': 'text/plain' }); res.end(text) }
+  if (!t || t.until < Date.now()) return fail(404, 'This upload link has expired. Try again.')
+  const big = `Files can be up to ${UP_MAX >> 20} MB`
+  if (+req.headers['content-length'] > UP_MAX) return fail(413, big)
+  let fh, file; try { [fh, file] = await upOpen(t) } catch (e) { return fail(403, e.message) }
+  let n = 0
+  try {
+    await pipeline(req, async function* (src) { for await (const c of src) { if ((n += c.length) > UP_MAX) throw new Error(big); yield c } }, fh.createWriteStream())
+  } catch (e) {
+    await fsp.rm(t.dir ? file : path.dirname(file), { recursive: true, force: true }).catch(() => {})   // no half files left behind
+    return fail(e.message === big ? 413 : 400, e.message === big ? big : 'The upload did not finish. Try again.')
+  }
+  res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(file)
 }
 
 export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, history, openElsewhere, pushList, probe }) {
@@ -158,23 +192,14 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       await fsp.rm(f, { recursive: true }).catch(e => { throw new Error(e.code === 'EACCES' || e.code === 'EPERM' ? 'You do not have permission to delete this' : e.message) })
       return { path: f, dir: st.isDirectory() }
     },
-    // Files → a folder's upload button: saves a file into that folder. Never overwrites; a taken name gets " (1)", " (2)"…
-    async putFile({ dir, name, data }) {
-      const d = checkDir(dir), base = path.basename(String(name || '')).replace(/[\x00-\x1f]/g, '')
-      if (!base || base === '.' || base === '..') throw new Error('Bad file name')
-      const buf = Buffer.from(String(data), 'base64'); if (buf.length > 25 << 20) throw new Error('Files can be up to 25 MB')
-      const ext = path.extname(base), stem = base.slice(0, base.length - ext.length)
-      for (let n = 0; n < 100; n++) {
-        const f = path.join(d, n ? `${stem} (${n})${ext}` : base)
-        try { await fsp.writeFile(f, buf, { flag: 'wx' }); return f } catch (e) { if (e.code !== 'EEXIST') throw new Error(e.code === 'EACCES' ? 'You do not have permission to write in this folder' : e.message) }
-      }
-      throw new Error('Too many files with this name')
-    },
-    async upload({ name, data }) {
-      const buf = Buffer.from(String(data), 'base64'); if (buf.length > 25 << 20) throw new Error('Files can be up to 25 MB')
-      const dir = path.join(STATE, 'uploads', randomUUID().slice(0, 8)); await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
-      const file = path.join(dir, path.basename(String(name)).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-100) || 'file')
-      await fsp.writeFile(file, buf, { mode: 0o600 }); return file
+    // Files → a folder's upload button (dir), or a file for the message (no dir). The file itself comes as PUT up/<ticket>.
+    async upTicket({ dir, name, size }) {
+      if (+size > UP_MAX) throw new Error(`Files can be up to ${UP_MAX >> 20} MB`)
+      let base = path.basename(String(name || ''))
+      if (dir) { dir = checkDir(dir); base = base.replace(/[\x00-\x1f]/g, ''); if (!base || base === '.' || base === '..') throw new Error('Bad file name') }
+      else base = base.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-100) || 'file'
+      for (const [k, t] of ups) if (t.until < Date.now()) ups.delete(k)
+      const id = randomUUID(); ups.set(id, { dir, name: base, until: Date.now() + 10 * 60e3 }); return `up/${id}`
     },
     async read({ id, cwd, path: p }) {
       const file = path.resolve(id ? await cwdOf(need(id)) : checkDir(cwd), String(p).replace(/^~(?=\/|$)/, HOME)), st = await fsp.stat(file).catch(() => null)

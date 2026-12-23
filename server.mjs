@@ -9,7 +9,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import * as push from './push.mjs'
 import { serveFont } from './gfont.mjs'
-import { makeRpc, download, saved, save } from './extras.mjs'
+import { makeRpc, download, upload, saved, save } from './extras.mjs'
 import { query, listSessions, getSessionInfo, getSessionMessages, renameSession } from '@anthropic-ai/claude-agent-sdk'
 import { cut, slim, toItems, ctxUsed, picLinks, asText, lines, CHAIN, grow } from './items.mjs'
 
@@ -52,6 +52,7 @@ fs.watch(path.join(HERE, 'public'), () => { clearTimeout(versionTimer); versionT
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && (req.url.startsWith('/gfont.css?') || req.url.startsWith('/gfont/'))) return void serveFont(req, res)
   if (req.method === 'GET' && req.url.startsWith('/img/')) return void image(req, res)
+  if (req.method === 'PUT' && req.url.startsWith('/up/')) return void upload(req, res).catch(e => { console.warn('upload failed', e.message); res.destroy() })
   if (req.method === 'GET' && req.url.startsWith('/dl/')) return void download(req, res).catch(e => { console.warn('download failed', e.message); res.destroy() })
   const f = req.method === 'GET' && FILES[req.url.split('?')[0]]
   if (!f) { res.writeHead(404).end('not found'); return }

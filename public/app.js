@@ -766,16 +766,15 @@ async function drawAt() {
 }
 function mention() { close(); const p = T.selectionStart, pre = p && !/\s/.test(T.value[p - 1]) ? ' @' : '@'; T.setRangeText(pre, p, p, 'end'); T.focus(); T.oninput() }
 $('add').onclick = () => fromBar('add', addSheet)
-const addSheet = () => sheet('Add to your message', opt('Photos', 'From your camera or gallery', false, () => pickFile('file')), opt('Files', 'PDF, code, data. Up to 25 MB each', false, () => pickFile('any')), opt('A file on the box', 'Search the project folder', false, mention))
+const addSheet = () => sheet('Add to your message', opt('Photos', 'From your camera or gallery', false, () => pickFile('file')), opt('Files', 'PDF, code, data. Up to 200 MB each', false, () => pickFile('any')), opt('A file on the box', 'Search the project folder', false, mention))
 $('any').onchange = e => { const f = [...e.target.files]; e.target.value = ''; picking = 0; addAny(f) }
 async function addAny(fs) {
   const im = fs.filter(f => /^image\/(png|jpeg|gif|webp|heic|avif)/.test(f.type)); if (im.length) await addPics(im)
   for (const f of fs.filter(f => !im.includes(f))) {
-    if (f.size > 25 * 2 ** 20) { toast(`${f.name} is larger than 25 MB`); continue }
+    if (f.size > UP_MAX) { toast(`${f.name} is larger than 200 MB`); continue }
     const chip = { name: f.name, path: null }
     try {
-      const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(new Error(`Could not read ${f.name}`)); r.readAsDataURL(f) })
-      toast(`Uploading ${f.name}…`); chip.path = await req('upload', { name: f.name, data }); files.push(chip); $('toast').hidden = true
+      toast(`Uploading ${f.name}…`); chip.path = await sendFile(f); files.push(chip); $('toast').hidden = true
     } catch (e) { toast(e.message) }
   }
   drawPics(); paint()
@@ -870,16 +869,21 @@ function workIn(p) { close(); side(false); if (!wide.matches) showFiles(false); 
 const openDirs = new Set()
 // A folder's upload button: pick files on the phone and save them into that folder.
 let upIn
+// The file goes as a plain PUT, not through the websocket: the browser streams it from disk and the server writes it as it comes.
+const UP_MAX = 200 * 2 ** 20
+async function sendFile(f, dir) {
+  const r = await fetch(await req('upTicket', { dir, name: f.name, size: f.size }), { method: 'PUT', body: f }), t = await r.text()
+  if (!r.ok) throw new Error(t || `Could not upload ${f.name}`); return t
+}
 function uploadTo(dir, after) {
   if (!upIn) { upIn = el('input', { type: 'file', multiple: true, hidden: true }); document.body.append(upIn) }
   upIn.onchange = async () => {
     const fs = [...upIn.files]; upIn.value = ''; picking = 0; let n = 0
     for (const f of fs) {
-      if (f.size > 25 * 2 ** 20) { toast(`${f.name} is larger than 25 MB`); continue }
+      if (f.size > UP_MAX) { toast(`${f.name} is larger than 200 MB`); continue }
       try {
         toast(`Uploading ${f.name}…`)
-        const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(new Error(`Could not read ${f.name}`)); r.readAsDataURL(f) })
-        await req('putFile', { dir, name: f.name, data }); n++
+        await sendFile(f, dir); n++
       } catch (e) { toast(e.message) }
     }
     if (n) { toast(`Uploaded ${n} file${n > 1 ? 's' : ''} to ${base(dir)}`); openDirs.add(dir); after() }
