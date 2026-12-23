@@ -947,8 +947,9 @@ function monDraw(s) {
     kv('CPU', `${Math.round(s.cpu)}% of ${s.cores.length} cores`), pctBar(s.cpu),
     kv('Memory', `${gb(s.mem.used)} / ${gb(s.mem.total)} GB`), pctBar(100 * s.mem.used / s.mem.total),
     s.swap.total ? kv('Swap', `${gb(s.swap.used)} / ${gb(s.swap.total)} GB`) : null,
-    kv('Load', `${s.load.join('  ')}  ·  up ${d ? d + 'd ' : ''}${h}h`), kv('Tasks', s.tasks),
-    el('p', { className: 'say', textContent: 'RAM (RES in top) is the memory a program holds right now. Biggest first. Slide the table, or use the bar under it, to read every column.' }),
+    // Load average = programs running or waiting for a core; shown against the number of cores so it reads as "how busy".
+    kv('Load', (() => { const n = s.cores.length, l = +s.load[0], w = l < n * .7 ? 'Light' : l <= n ? 'Busy' : 'Overloaded'; return `${w}: ${l.toFixed(1)} of ${n} cores in use` })()),
+    kv('Running for', `${d ? d + ' days ' : ''}${h} h`), kv('Tasks', s.tasks),
     procTable(s.procs)]
 }
 async function monSheet() {
