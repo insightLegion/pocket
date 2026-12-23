@@ -707,10 +707,20 @@ function queueSend(m) {
   on.sent({ n: m.n }); toast('No connection. Pocket sends it when the connection is back.')
 }
 const flushOutbox = () => { const q = store.get('outbox', []); store.set('outbox', []); for (const m of q) tx(m); if (q.length) toast(`Sent ${q.length} waiting message${q.length > 1 ? 's' : ''}`) }
+// A typed "/model sonnet" would only change Claude Code's own session: Pocket's chip and saved choice would stay on the old model, and
+// Pocket would start the chat on it again after an idle stop or a restart. So Pocket handles it like a tap on the chip.
+function switchModel(text) {
+  const m = /^\/model(?:\s+(\S+))?$/i.exec(text.trim()); if (!m) return false
+  const w = (m[1] || '').toLowerCase().replace(/\[1m\]$/, ''); if (!w) { T.value = ''; modelSheet(); return true }
+  const hit = models.find(x => [x.value, x.name, x.full].some(n => n && n.toLowerCase().replace(/\[1m\]$/, '') === w || n && n.toLowerCase().split(/[\s·]/)[0] === w && !models.some(y => y !== x && y.name?.toLowerCase().split(/[\s·]/)[0] === w)))
+  if (!hit) { toast(`No model called "${m[1]}". Tap the model chip to see them.`); return true }
+  T.value = ''; tune({ model: hit.value === 'default' ? '' : hit.value }, true); close(); toast(`Model: ${hit.name}`); return true
+}
 $('send').onclick = () => {
   const text = [T.value.trim(), ...files.map(f => `@"${f.path}"`)].filter(Boolean).join('\n'); if (!text && !pics.length) return
   if (!$('cmds').hidden) flow(() => { $('cmds').hidden = true })
   if (panel === 'bar') close()
+  if (switchModel(text)) return
   go({ t: 'send', id, cwd, text, mode, model, effort, fast, think, images: pics.map(({ type, data }) => ({ type, data })) })
 }
 $('stop').onclick = () => tx({ t: 'stop', id })
