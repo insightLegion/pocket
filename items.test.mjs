@@ -1,7 +1,7 @@
 // Run: npm test. One sample per transcript shape Claude Code writes; each broke the display at least once.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toItems, ctxUsed, picLinks, addTokens, cost, keepSafe } from './items.mjs'
+import { toItems, ctxUsed, picLinks, cost, keepSafe } from './items.mjs'
 
 const user = (content, extra = {}) => toItems({ type: 'user', uuid: 'u1', timestamp: '2026-12-21T17:44:22.664Z', message: { role: 'user', content }, ...extra })
 const img = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } }
@@ -58,10 +58,13 @@ test('a Playwright screenshot result counts its linked picture file', () => {
   assert.deepEqual(picLinks('grep output: ](./pocket-home.png)\n- [a](./b.png)'), [])   // only Playwright's own screenshot lines
 })
 
-test('tokens per day count each reply once', () => {
-  const l = JSON.stringify({ type: 'assistant', timestamp: '2026-12-22T10:00:00', message: { id: 'm1', usage: { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 } } })
-  const days = {}; addTokens(l + '\n' + l + '\n', { last: null }, days)
-  assert.deepEqual(days, { '2026-12-22': { fresh: 15, cached: 100, usd: cost(undefined, { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 }) } })
+test('stats count each reply once, per day', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { usage } = await import('./stats.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pst-')), u = { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 }
+  const l = JSON.stringify({ type: 'assistant', timestamp: '2026-12-22T10:00:00', message: { id: 'm1', model: 'claude-opus-5-5', usage: u } })
+  fs.mkdirSync(path.join(dir, 'projects', 'p'), { recursive: true }); fs.writeFileSync(path.join(dir, 'projects', 'p', 'c1.jsonl'), l + '\n' + l + '\n')
+  const r = await usage(dir, path.join(dir, 'cache.json')); fs.rmSync(dir, { recursive: true })
+  assert.deepEqual(r.tok, { '2026-12-22': [15, 100] }); assert.ok(Math.abs(r.days['2026-12-22']['claude-opus-5-5'] - cost('claude-opus-5-5', u)) < 1e-12); assert.equal(r.chats.c1.tokens, 115)
 })
 
 test('cost uses the model price, the cache write lifetime and fast mode', () => {

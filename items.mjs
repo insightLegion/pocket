@@ -64,21 +64,6 @@ export function cost(model, u) {
   const h1 = w ? w.ephemeral_1h_input_tokens || 0 : 0, m5 = w ? w.ephemeral_5m_input_tokens || 0 : u.cache_creation_input_tokens || 0
   return ((u.input_tokens || 0) * i + (u.output_tokens || 0) * o + (u.cache_read_input_tokens || 0) * r + m5 * i * 1.25 + h1 * i * 2) / 1e6 * (u.speed === 'fast' ? 2 : 1)
 }
-// Tokens per local day from transcript lines. One reply is saved as several lines with the same message id: count it once.
-export function addTokens(text, seen, days) {
-  for (const l of text.split('\n')) {
-    if (!l.includes('"usage"')) continue
-    let m; try { m = JSON.parse(l) } catch { continue }
-    const u = m.type === 'assistant' && m.message?.usage, mid = m.message?.id
-    if (!u || !m.timestamp || (mid && seen.last === mid)) continue     // a reply's lines come one after another
-    seen.last = mid
-    const d = new Date(m.timestamp), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    const x = days[day] ||= { fresh: 0, cached: 0, usd: 0 }
-    x.usd += cost(m.message.model, u)
-    x.fresh += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); x.cached += u.cache_read_input_tokens || 0
-  }
-}
-
 // A raw transcript line as the SDK's getSessionMessages would give it, or null for lines the page never draws.
 export const lineMsg = j => j.type === 'attachment'
   ? (j.attachment?.type === 'queued_command' ? { type: 'user', uuid: j.uuid, timestamp: j.timestamp, isQueuedCommand: true, message: { content: j.attachment.prompt } } : null)

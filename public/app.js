@@ -360,6 +360,7 @@ let sheetBack = null
 const subSheet = (back, t, ...kids) => { sheet(t, ...kids); sheetBack = back }
 $('sheet').addEventListener('cancel', e => { if (!sheetBack) return; e.preventDefault(); const f = sheetBack; sheetBack = null; f() })
 function sheet(t, ...kids) {
+  $('sheet').classList.remove('wide')
   sheetBack = null; menuDraw = null; kids = kids.filter(Boolean); closing = false
   if (inBar || panel === 'bar') {
     const same = panel === 'bar' && $('dockhead').dataset.t === t, x = el('button', { className: 'ic', onclick: close }, icon('M6 6l12 12M18 6L6 18')); x.setAttribute('aria-label', 'Close')
@@ -827,7 +828,7 @@ function menu() {
     ['Chat', 'Side question', 'Ask without adding to the chat', sideSheet, c], ['Chat', 'Find in this chat', '', findSheet, c], ['Chat', 'Continue in VS Code', 'Opens the folder and copies the resume command', () => toVsCode(list.find(x => x.id === id) || { id, cwd }), c], ['Chat', 'Files changed', 'Every edit Claude made in this chat', changesSheet, c], ['Chat', 'Bookmarks', '', marksSheet, c],
     ['Chat', 'Tasks and agents', 'See, stop, or move work to the background', tasksSheet, c], ['Chat', 'Copy last reply', '', () => { const l = [...$('log').querySelectorAll('.acts button')].filter(b => b.mark).pop(); l ? copyText(l.mark) : toast('No reply yet') }, c], ['Chat', 'Export', 'Save or share as a text file', exportChat, c],
     ['Model', 'Model and effort', $('model').textContent, modelSheet, 1], ['Model', 'Permissions', MODES[mode]?.[0] || mode, modeSheet, 1], ['Model', 'Output style', 'How Claude writes its replies', styleSheet, 1], ['Model', 'Context', 'What fills the context window', contextSheet, c], ['Model', 'Compact', 'Summarize older messages to free space', compact, c],
-    ['Setup', 'Account and usage', 'Plan limits and version', usageSheet, 1], ['Setup', 'MCP servers', 'Status, on or off, reconnect', mcpSheet, 1], ['Setup', 'Instructions and memory', 'CLAUDE.md and saved notes', memorySheet, 1], ['Setup', 'Permission rules and hooks', '', rulesSheet, 1],
+    ['Setup', 'Stats', 'Cost per day, chat and model; plan limits', usageSheet, 1], ['Setup', 'MCP servers', 'Status, on or off, reconnect', mcpSheet, 1], ['Setup', 'Instructions and memory', 'CLAUDE.md and saved notes', memorySheet, 1], ['Setup', 'Permission rules and hooks', '', rulesSheet, 1],
     ['Pocket', 'Settings', 'Themes, colours, fonts, layout', () => settings('look'), 1], ['Pocket', 'Notifications', pushOn() ? 'On' : 'Off', () => settings('alerts'), 1]]
   menuDraw = () => {
     const f = inp.value.trim().toLowerCase().replace(/^\//, ''), kids = []; let g = ''
@@ -1035,8 +1036,48 @@ const compact = () => { T.value.trim() ? toast('Send or clear your message first
 const contextSheet = () => loadSheet('Context', 'context', { id, model: st.live ? undefined : st.last?.model }, c => { if (id && !st.live) store.set(maxKey(), c.max); const now = ctxNow() || { used: c.total, percent: c.percent }; return sheet('Context', el('p', { textContent: `${num(now.used)} of ${num(c.max)} tokens (${Math.round(now.percent)}%)` }), bar(now.percent), now.used !== c.total ? el('p', { className: 'hint', textContent: `Measured from the last request. The parts below are Claude Code's estimate (${num(c.total)} in all).` }) : null, ...c.parts.map(p => kv(p.name, num(p.tokens))), c.auto ? el('p', { className: 'hint', textContent: `Older messages are summarized automatically near ${num(c.auto)}.` }) : null, id ? btn('pri', 'Compact now', () => { close(); compact() }) : null, done()) })
 const usd = n => '$' + (n >= 100 ? Math.round(n) : (n || 0).toFixed(2))
 const today = () => new Date().toLocaleDateString('sv')
-const tokenRows = () => { const d = store.get('tokens', null)?.days || [], top = Math.max(0.01, ...d.map(x => x.usd || 0)); return d.length ? [h3('Cost at API prices, last 7 days'), ...d.slice().reverse().flatMap(x => [kv(x.day === today() ? 'Today' : x.day.slice(5), `${usd(x.usd)} · ${num(x.fresh)} new · ${num(x.cached)} cached`), bar(100 * (x.usd || 0) / top)])] : [] }
-const usageSheet = () => loadSheet('Account and usage', 'usage', here(), u => sheet('Account and usage', ...tokenRows(), ...(u.limits.length ? u.limits.flatMap(l => [kv(l.name, `${Math.round(l.percent)}%${l.resets ? ', resets ' + clock(l.resets) : ''}`), bar(l.percent)]) : [el('p', { textContent: 'No limits are in use right now.' })]), u.email ? kv('Account', u.email) : null, u.plan ? kv('Plan', u.plan) : null, u.lines ? kv('Lines changed in this run', `+${u.lines[0]} −${u.lines[1]}`) : null, kv('Claude Code', u.version || ''), kv('Folder', short(cwd)), id ? kv('Chat ID', id) : null, done()))
+// Stats (from R1ftzy/pocket): what the chats would cost at API prices, per day, chat and model. The server reads it in a separate process.
+let statRange = '14'
+function statsSheet() {
+  const box = el('div', { className: 'stats' }, el('p', { className: 'hint', textContent: 'Reading your chats…' })), acct = el('div')
+  sheet('Stats', box, acct, done())
+  $('sheet').classList.add('wide')   // on a wide screen Stats is a page the width of the chat
+  let stat = null, u = null
+  const money = n => n >= 1000 ? '$' + Math.round(n).toLocaleString('en') : n >= 100 ? '$' + n.toFixed(0) : '$' + n.toFixed(2), tk = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : num(n)
+  const nice = m => { const x = m.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)/); return x ? `${x[1][0].toUpperCase() + x[1].slice(1)} ${x[2]}${x[3] ? '.' + x[3] : ''}` : m }
+  const iso = d => d.toLocaleDateString('sv'), name = id => list.find(s => s.id === id)?.title || 'Another chat'
+  const tile = (n, v, s) => el('div', { className: 'stile' }, el('small', { textContent: n }), el('b', { textContent: v }), s ? el('small', { textContent: s }) : null)
+  const days = n => { const out = [], d = new Date(stat.today + 'T12:00'); d.setDate(d.getDate() - n + 1); for (let i = 0; i < n; i++, d.setDate(d.getDate() + 1)) { const m = stat.days[iso(d)] || {}; out.push({ k: iso(d), m, v: Object.values(m).reduce((a, b) => a + b, 0), d: new Date(d) }) } return out }
+  const sum = n => days(n).reduce((a, x) => a + x.v, 0)
+  function chart() {
+    const l = days(+statRange), top = Math.max(...l.map(x => x.v), .01), tip = el('div', { className: 'ctip' })
+    const say = x => tip.replaceChildren(el('b', { textContent: money(x.v) }), ` ${x.d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}`, el('small', { textContent: Object.entries(x.m).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([m, v]) => `${nice(m)} ${money(v)}`).join(' · ') }))
+    const bars = el('div', { className: 'cbars' }, ...l.map((x, i) => { const f = el('i'); f.style.height = Math.max(x.v ? 2 : 0, x.v / top * 100) + '%'; const b = el('button', { onclick: () => pick(i), onpointerenter: e => e.pointerType === 'mouse' && pick(i) }, f); b.setAttribute('aria-label', `${x.k}: ${money(x.v)}`); return b }))
+    const pick = i => { [...bars.children].forEach((b, n) => b.classList.toggle('on', n === i)); say(l[i]) }; pick(l.length - 1)
+    return el('div', { className: 'chart' }, tip, bars, el('div', { className: 'cax' }, el('span', { textContent: l[0].d.toLocaleDateString([], { day: 'numeric', month: 'short' }) }), el('span', { textContent: 'Today' })))
+  }
+  let all = false
+  function draw() {
+    if (!stat || !box.isConnected) return
+    const chats = Object.entries(stat.chats).sort((a, b) => b[1].hour - a[1].hour || b[1].today - a[1].today || b[1].cost - a[1].cost), some = all ? chats : chats.slice(0, 8), max = Math.max(...some.map(c => c[1].cost), .01)
+    const lim = (u?.limits || store.get('usage', null)?.limits || []).map(l => el('div', { className: 'hlim' }, el('div', {}, el('span', { textContent: l.name }), el('b', { textContent: Math.round(l.percent) + '%' })), bar(l.percent), l.resets ? el('small', { textContent: 'Resets ' + clock(l.resets) }) : null))
+    const rows = el('div', { className: 'hcard schats' }, ...some.map(([cid, c]) => { const w = el('i'); w.style.width = c.cost / max * 100 + '%'; return el('button', { className: 'hrow', onclick: () => { close(); openChat(cid) } }, el('span', { className: 'ht' }, el('b', { textContent: name(cid) }), el('small', { textContent: [c.hour ? `${money(c.hour)} in the last hour` : '', c.today ? `${money(c.today)} today` : '', `${tk(c.tokens)} tokens`].filter(Boolean).join(' · ') }), el('span', { className: 'sbar' }, w)), el('b', { className: 'num', textContent: money(c.cost) })) }),
+      !all && chats.length > 8 ? el('button', { className: 'hrow smore', onclick: () => { all = true; draw() }, textContent: `Show all ${chats.length}` }) : null)
+    const models = Object.entries(stat.models).sort((a, b) => b[1].month - a[1].month).filter(m => m[1].cost > 0 || m[1].out)
+    box.replaceChildren(...[lim.length ? el('div', { className: 'hcard slim2' }, ...lim) : null,
+      el('div', { className: 'stiles' }, tile('Today', money(sum(1))), tile('7 days', money(sum(7))), tile('30 days', money(sum(30))), tile('All time', money(stat.total.cost), `${tk(stat.total.in + stat.total.out + stat.total.read)} tokens`)),
+      el('div', { className: 'hcard sch' }, el('div', { className: 'line' }, el('span', { className: 'lbl', textContent: 'Cost per day' }), segment('Days', [['14', '14 d'], ['30', '30 d'], ['90', '90 d']], () => statRange, v => { statRange = v; draw() })), chart()),
+      h3('Chats'), rows, h3('Models, 30 days'), el('div', { className: 'hcard' }, ...models.map(([m, x]) => el('div', { className: 'srow' }, el('span', { className: 'ht' }, el('b', { textContent: nice(m) }), el('small', { textContent: `${tk(x.out)} written · ${tk(x.in + x.read)} read, all time` })), el('b', { className: 'num', textContent: money(x.month) })))),
+      el('p', { className: 'hint', textContent: 'What this would cost at API prices. A Claude plan is a fixed price.' })].filter(Boolean))
+  }
+  // Account details, as the old Usage sheet showed them.
+  req('usage', here()).then(x => { u = x; store.set('usage', { at: Date.now(), limits: x.limits }); if (!acct.isConnected) return; draw()
+    acct.replaceChildren(...[h3('Account'), x.email ? kv('Account', x.email) : null, x.plan ? kv('Plan', x.plan) : null, x.lines ? kv('Lines changed in this run', `+${x.lines[0]} −${x.lines[1]}`) : null, kv('Claude Code', x.version || ''), kv('Folder', short(cwd)), id ? kv('Chat ID', id) : null].filter(Boolean)) }).catch(() => {})
+  ;(async () => { while (box.isConnected) {      // fresh numbers every 30 s while the sheet is open
+    if (!document.hidden) try { stat = await req('stats'); draw() } catch (e) { if (!stat) box.replaceChildren(el('p', { className: 'hint', textContent: e.message })) }
+    await new Promise(r => setTimeout(r, 30e3)) } })()
+}
+const usageSheet = statsSheet
 function mcpSheet() {
   const names = { connected: 'Connected', failed: 'Failed', 'needs-auth': 'Needs sign-in. Do this in a terminal with /mcp', pending: 'Still connecting', disabled: 'Off' }
   loadSheet('MCP servers', 'mcp', here(), function fill(s, draw) {

@@ -5,7 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { addTokens, keepSafe } from './items.mjs'
+import { keepSafe } from './items.mjs'
+import { usage as readUsage } from './stats.mjs'
 import { query, getSessionInfo, getSessionMessages, getSubagentMessages, forkSession, archiveSession, unarchiveSession, deleteSession } from '@anthropic-ai/claude-agent-sdk'
 
 const HOME = os.homedir()
@@ -45,7 +46,6 @@ cleanUploads(); setInterval(cleanUploads, 864e5).unref()
 
 // ---------- small saved state: unread marks and bookmarks ----------
 const FILE = path.join(STATE, 'state.json')
-const tokenFiles = new Map(), tokenDays = {}
 export const saved = { unread: {}, marks: {} }
 try { Object.assign(saved, JSON.parse(fs.readFileSync(FILE, 'utf8'))) } catch (e) { if (e.code !== 'ENOENT') console.warn('state.json could not be read:', e.message) }
 export function save() { fs.mkdirSync(STATE, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(saved), { mode: 0o600 }); fs.renameSync(FILE + '.tmp', FILE) }
@@ -235,27 +235,12 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       const p = readTop(host).then(s => ({ ...s, at: Date.now() })); monCache.set(host, { at: Date.now(), p }); p.catch(() => monCache.delete(host))
       return p
     },
-    // Tokens used per day over all chats, read from the transcripts. Only new bytes are read on each call.
+    // Cost and tokens, read from the transcripts by stats.mjs in a separate process: the server keeps only the small result.
+    stats() { return readUsage(CONFIG, path.join(STATE, 'usage.json')) },
+    // The $ chip and the Usage tile: the last 7 days from the same reading.
     async tokens() {
-      const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'), since = Date.now() - 8 * 864e5
-      let chunk = null              // one 16 MB buffer for the whole scan, not one per read
-      for (const f of await fsp.readdir(root, { recursive: true }).catch(() => [])) {
-        if (!f.endsWith('.jsonl')) continue
-        const full = path.join(root, f); let st; try { st = await fsp.stat(full) } catch { continue }
-        const t = tokenFiles.get(full) || { pos: 0, seen: { last: null } }
-        if (st.mtimeMs < since || st.size <= t.pos) continue
-        const fh = await fsp.open(full, 'r')
-        try {
-          for (let left = st.size - t.pos; left > 0;) {      // 16 MB at a time: transcripts reach hundreds of MB
-            chunk ??= Buffer.allocUnsafe(16 << 20); const buf = chunk.subarray(0, Math.min(left, 16 << 20)); await fh.read(buf, 0, buf.length, t.pos)
-            const end = buf.lastIndexOf(10) + 1; if (!end) break      // a line longer than 16 MB, or one still being written
-            addTokens(buf.subarray(0, end).toString('utf8'), t.seen, tokenDays); t.pos += end; left = st.size - t.pos
-          }
-        } finally { await fh.close() }
-        tokenFiles.set(full, t)
-      }
-      if (chunk) { chunk = null; setTimeout(() => globalThis.gc?.(), 1000).unref() }   // give the scan's memory back now
-      return Object.entries(tokenDays).sort().slice(-7).map(([day, x]) => ({ day, ...x }))
+      const u = await readUsage(CONFIG, path.join(STATE, 'usage.json'))
+      return Object.keys(u.tok).sort().slice(-7).map(day => ({ day, usd: Object.values(u.days[day] || {}).reduce((a, b) => a + b, 0), fresh: u.tok[day][0], cached: u.tok[day][1] }))
     },
     async usage(a) {
       return withQuery(a, async (q, live) => {
