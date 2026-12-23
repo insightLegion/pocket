@@ -1001,12 +1001,18 @@ function useTile() {
   const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${usd(t.usd)} · ${tokN((t.fresh || 0) + (t.cached || 0))} tok`
   $('use').classList.toggle('hot', Math.max(h || 0, w || 0) >= 80)
 }
+// Hub (2nd line) and Dhanush (3rd line) on the Server tile: the server reads them every 5 minutes, the phone asks once a minute.
+const far = {}; let farAt = 0
+function farTiles() {
+  if (Date.now() - farAt < 60e3) return; farAt = Date.now()
+  for (const [k, host] of [['H', 'a5'], ['D', 'dhanush']]) req('top', { host }).then(t => { far[k] = `cpu ${Math.round(t.cpu)}%, ram ${Math.round(100 * t.mem.used / t.mem.total)}%` }, () => { far[k] = `${host}: no answer` })
+}
 async function tiles() {
   if (tilesOn) return; tilesOn = true
   try {
     while (document.body.classList.contains('side') || (roomy.matches && !document.documentElement.classList.contains('slim'))) {   // the drawer is on screen
       if (!document.hidden && up) {
-        try { const s = await req('load').catch(() => req('top')), m = 100 * s.mem.used / s.mem.total; $('mon').lastElementChild.textContent = `CPU ${Math.round(s.cpu)}%\nRAM ${Math.round(m)}%`; $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
+        try { const s = await req('load').catch(() => req('top')), m = 100 * s.mem.used / s.mem.total; farTiles(); $('mon').lastElementChild.textContent = [`cpu ${Math.round(s.cpu)}%, ram ${Math.round(m)}%`, far.H, far.D].filter(Boolean).join('\n'); $('mon').classList.toggle('hot', s.cpu >= 90 || m >= 90) } catch {}
         if (Date.now() - Math.max(usageTry, store.get('usage', null)?.at || 0) > 60e3) { usageTry = Date.now(); try { const u = await req('usage', { cwd }); store.set('usage', { at: Date.now(), limits: u.limits }) } catch {} }
         await loadTokens(60e3)
         useTile(); bell()
