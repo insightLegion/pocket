@@ -278,7 +278,9 @@ export function makeRpc({ lives, COMMON, cleanEnv, checkDir, CONFIG, toItems, hi
       const p = withQuery(other ? { id: other.id } : a, async q => { const live = !!own
         const [u, acc, init] = await Promise.all([q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), q.accountInfo(), q.initializationResult()])
         const r = u.rate_limits || {}, names = { five_hour: 'Current 5 hours', seven_day: 'This week, all models', seven_day_opus: 'This week, Opus', seven_day_sonnet: 'This week, Sonnet' }
-        return { limits: Object.entries(names).filter(([k]) => r[k]?.utilization != null).map(([k, name]) => ({ name, percent: r[k].utilization, resets: r[k].resets_at })),
+        // Per-model weekly limits (Fable now) come as a list, as in VS Code's usage panel.
+        const scoped = (r.model_scoped || []).filter(m => m?.display_name && m.utilization != null).map(m => ({ name: `This week, ${m.display_name}`, percent: m.utilization, resets: m.resets_at }))
+        return { limits: [...Object.entries(names).filter(([k]) => r[k]?.utilization != null).map(([k, name]) => ({ name, percent: r[k].utilization, resets: r[k].resets_at })), ...scoped],
           plan: u.subscription_type, email: acc.email, version: init.claude_code_version, cost: live ? u.session.total_cost_usd : null, lines: live ? [u.session.total_lines_added, u.session.total_lines_removed] : null }
       })
       if (!own) { usageKept = { at: Date.now(), p }; p.catch(() => { usageKept = null }) }

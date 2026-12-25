@@ -238,7 +238,7 @@ function drawHome() {
     return el('button', { className: 'hrow', onclick: () => openChat(s.id) }, d || null, el('span', { className: 'ht' }, el('b', { textContent: s.title }), el('small', { textContent: [s.asks ? 'Waiting for you' : s.busy ? 'Working' : s.unread && !s.jobs ? 'New reply' : '', s.jobs ? `${s.jobs} task${s.jobs > 1 ? 's' : ''} running` : '', short(s.cwd), s.where ? `in ${s.where}` : ''].filter(Boolean).join(' · ') })), el('time', { textContent: ago(s.at) })) }
   const sec = (t, kids, cls = '') => kids.length ? el('section', { className: 'hsec ' + cls }, el('h3', { textContent: t }), el('div', { className: 'hcard' }, ...kids)) : null
   const dirs = [...new Set(all.map(s => s.cwd))].slice(0, 1).map(d => el('button', { className: 'hrow', onclick: () => { cwd = d; store.set('cwd', short(d)); commands = []; probe(); hello(); paint(); if (matchMedia('(hover:hover) and (pointer:fine)').matches) T.focus() } }, icon('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'), el('span', { className: 'ht' }, el('b', { textContent: short(d).split('/').pop() || '/' }), el('small', { textContent: short(d) })), short(d) === short(cwd) ? el('em', { textContent: 'Selected' }) : null))
-  const u = store.get('usage', null), lim = (u?.limits || []).map(l => el('div', { className: 'hlim' }, el('div', {}, el('span', { textContent: l.name }), el('b', { textContent: Math.round(l.percent) + '%' })), bar(l.percent), l.resets ? el('small', { textContent: 'Resets ' + clock(l.resets) }) : null))
+  const u = store.get('usage', null), lim = (u?.limits || []).map(limRow)
   const code = location.pathname.includes('/proxy/') ? location.pathname.split('/proxy/')[0] + '/' : '', act = (d, t, f) => el('button', { className: 'hact', onclick: f }, icon(d), t)
   const acts = el('div', { className: 'hacts' }, act('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'Files', openFiles), code ? act('M8 7l-5 5 5 5M16 7l5 5-5 5', 'VS Code', () => open(code, '_blank', 'noopener')) : null, act('M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4', 'Settings', () => settings()))
   const app = matchMedia('(display-mode:standalone),(display-mode:fullscreen)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent)
@@ -782,6 +782,9 @@ async function addAny(fs) {
 
 // ---------- actions on messages ----------
 const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); s.append(p); return s }
+// A plan limit as VS Code shows it: used %, when it resets, and how long until then.
+const left = t => { const n = Math.floor(new Date(t) / 6e4) - Math.floor(Date.now() / 6e4); if (!(n >= 1)) return ''; const p = [[n / 1440 | 0, 'd'], [(n / 60 | 0) % 24, 'h'], [n % 60, 'm']], i = p.findIndex(([a]) => a > 0); return p.slice(i, i + 2).filter(([a]) => a > 0).map(([a, u]) => a + u).join(' ') }
+const limRow = l => el('div', { className: 'hlim' }, el('div', {}, el('span', { textContent: l.name }), el('b', { textContent: Math.floor(l.percent) + '%' })), bar(l.percent), l.resets ? el('small', { textContent: `Resets ${clock(l.resets)}${left(l.resets) ? ' · in ' + left(l.resets) : ''}` }) : null)
 const clock = t => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(); return d.toLocaleString([], same ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) }
 const act = (label, d, f) => { const b = el('button', { onclick: f }, icon(d)); b.setAttribute('aria-label', label); b.title = label; return b }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied') } catch { toast('The browser did not allow copying') } }
@@ -1004,10 +1007,10 @@ function tokChip() {
 }
 $('tok').onclick = () => usageSheet(); addEventListener('resize', () => tokChip()); new ResizeObserver(() => tokChip()).observe($('model'))   // the model's name or the effort changed
 function useTile() {
-  const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models')
-  $('use').lastElementChild.textContent = u ? (h == null && w == null ? 'No limits now' : [h != null ? `5 h ${Math.round(h)}%` : '', w != null ? `Week ${Math.round(w)}%` : ''].filter(Boolean).join('\n')) : '…'
+  const u = store.get('usage', null), h = limitPct(u, 'Current 5 hours'), w = limitPct(u, 'This week, all models'), f = limitPct(u, 'This week, Fable')
+  $('use').lastElementChild.textContent = u ? (h == null && w == null && f == null ? 'No limits now' : [h != null ? `5 h ${Math.floor(h)}%` : '', [w != null ? `Week ${Math.floor(w)}%` : '', f != null ? `Fable ${Math.floor(f)}%` : ''].filter(Boolean).join(' · ')].filter(Boolean).join('\n')) : '…'
   const t = store.get('tokens', null)?.days?.at(-1); if (t?.day === today()) $('use').lastElementChild.textContent += `\nToday ${usd(t.usd)} · ${tokN((t.fresh || 0) + (t.cached || 0))} tok`
-  $('use').classList.toggle('hot', Math.max(h || 0, w || 0) >= 80)
+  $('use').classList.toggle('hot', Math.max(h || 0, w || 0, f || 0) >= 80)
 }
 // Hub (2nd line) and Dhanush (3rd line) on the Server tile: the server reads them every 5 minutes, the phone asks once a minute.
 const far = {}; let farAt = 0
@@ -1067,7 +1070,7 @@ function statsSheet() {
   function draw() {
     if (!stat || !box.isConnected) return
     const chats = Object.entries(stat.chats).sort((a, b) => b[1].hour - a[1].hour || b[1].today - a[1].today || b[1].cost - a[1].cost), some = all ? chats : chats.slice(0, 8), max = Math.max(...some.map(c => c[1].cost), .01)
-    const lim = (u?.limits || store.get('usage', null)?.limits || []).map(l => el('div', { className: 'hlim' }, el('div', {}, el('span', { textContent: l.name }), el('b', { textContent: Math.round(l.percent) + '%' })), bar(l.percent), l.resets ? el('small', { textContent: 'Resets ' + clock(l.resets) }) : null))
+    const lim = (u?.limits || store.get('usage', null)?.limits || []).map(limRow)
     const rows = el('div', { className: 'hcard schats' }, ...some.map(([cid, c]) => { const w = el('i'); w.style.width = c.cost / max * 100 + '%'; return el('button', { className: 'hrow', onclick: () => { close(); openChat(cid) } }, el('span', { className: 'ht' }, el('b', { textContent: name(cid) }), el('small', { textContent: [c.hour ? `${money(c.hour)} in the last hour` : '', c.today ? `${money(c.today)} today` : '', `${tk(c.tokens)} tokens`].filter(Boolean).join(' · ') }), el('span', { className: 'sbar' }, w)), el('b', { className: 'num', textContent: money(c.cost) })) }),
       !all && chats.length > 8 ? el('button', { className: 'hrow smore', onclick: () => { all = true; draw() }, textContent: `Show all ${chats.length}` }) : null)
     const models = Object.entries(stat.models).sort((a, b) => b[1].month - a[1].month).filter(m => m[1].cost > 0 || m[1].out)
