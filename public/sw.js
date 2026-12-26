@@ -11,7 +11,7 @@ self.addEventListener('push', e => {
     // With Pocket in front of you, a banner in the page is enough. Server alerts and tests have no chat to open, so they stay real notifications.
     const here = !apple && m.id && (await pages()).find(c => c.focused && c.visibilityState === 'visible')
     if (here) return here.postMessage({ note: m })
-    await self.registration.showNotification(m.title || 'Pocket', { body: m.body || '', tag: m.tag || m.id || 'pocket', renotify: true, silent: await quiet(), icon: 'icon.png', badge: 'badge.png', timestamp: m.at || Date.now(), requireInteraction: m.kind === 'ask', data: { id: m.id || '' } })
+    await self.registration.showNotification(m.title || 'Pocket', { body: m.body || '', tag: m.tag || m.id || 'pocket', renotify: true, silent: await quiet(), icon: 'icon.png?v=4', badge: 'badge.png', timestamp: m.at || Date.now(), requireInteraction: m.kind === 'ask', data: { id: m.id || '' } })
   })())
 })
 self.addEventListener('notificationclick', e => {
