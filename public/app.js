@@ -15,6 +15,16 @@ const START = '~/temp-use/temp'   // where new chats start until you pick a fold
 let ws, up = false, list = [], models = store.get('models', []), id = null, cwd = store.get('cwd', START), st = {}, commands = [], asks = [], where = null
 let mode = store.get('mode', 'default'), model = store.get('model', ''), effort = store.get('effort', ''), fast = store.get('fast', false), think = store.get('think', true), marks = [], files = [], showOld = false, inText = null, pics = [], tools = new Map(), partial = null, liveEl = null, loaded = 0, pending = null, n = 0, stick = true, title = ''
 
+// ---------- haptics: off until you turn them on ----------
+const canBuzz = !!navigator.vibrate && matchMedia('(pointer:coarse)').matches
+// Small motors need longer pulses before you feel them, so the strength stretches each pulse, not the pauses.
+const FORCE = { l: 1, m: 1.9, s: 3.2 }, SNAP = 42    // SNAP: where a switch clicks into place
+let buzzEnd = 0
+// soft: a notch of a slider. It never cuts off a stronger tick that is still going.
+const buzz = (p, soft) => { const t = performance.now(); if (!canBuzz || soft && t < buzzEnd || !store.get('haptics', false)) return; const k = FORCE[store.get('force', 'm')] || 1, l = [p].flat().map((x, i) => i % 2 ? x : Math.round(x * k)); navigator.vibrate(l); buzzEnd = t + l.reduce((a, b) => a + b, 0) + 14 }
+addEventListener('input', e => { if (e.isTrusted && e.target.type === 'range') buzz(5, true) }, true)
+addEventListener('click', e => { if (e.isTrusted && e.target.closest?.('button,summary,a')) buzz(16) }, true)
+
 // ---------- connection ----------
 const tx = m => { if (ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true } return false }
 let retry = 0, timer
@@ -36,7 +46,13 @@ function lost() {
   for (const w of waits.values()) w.no(new Error('Connection lost. Try again.')); waits.clear()
   if (pending) failSend('Connection lost. Check the chat before you send again.')
 }
-const vis = () => tx({ t: 'vis', on: !document.hidden })
+// here: somebody is at this window. Without it, a page left open on a desk would keep your phone silent.
+let lastTouch = Date.now(), wasHere = true
+const isHere = () => !document.hidden && document.hasFocus() && Date.now() - lastTouch < 120e3
+const vis = () => tx({ t: 'vis', on: !document.hidden, here: wasHere = isHere() })
+const checkHere = () => { if (up && isHere() !== wasHere) vis() }
+for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) addEventListener(e, () => { lastTouch = Date.now(); if (!wasHere) checkHere() }, { passive: true, capture: true })
+addEventListener('focus', () => { lastTouch = Date.now(); checkHere(); clearNotes() }); addEventListener('blur', () => setTimeout(checkHere, 100)); setInterval(checkHere, 15e3)
 let seen = Date.now()
 setInterval(() => { if (up && !document.hidden) { if (Date.now() - seen > 40000) ws.close(); else tx({ t: 'ping' }) } }, 15000)
 // Phones freeze background tabs and leave a dead socket behind, so check it on return.
@@ -105,7 +121,20 @@ const picks = () => { mode = store.get('mode', 'default'); model = store.get('mo
 let cmdErr = '', turnAt = 0
 async function probe() { const c = cwd; cmdErr = ''; if (!commands.length) commands = store.get('cmds.' + c, []); try { const r = await req('probe', { cwd: c }); store.set('cmds.' + c, r); if (c === cwd && !(st.live && commands.length)) commands = r } catch (e) { if (c === cwd) cmdErr = e.message; if (c === cwd && /^No such folder/.test(e.message) && c !== '~') { const to = c === START ? '~' : START; toast(`${short(c)} is gone, so new chats start in ${to}`); cwd = to; store.set('cwd', to); if (!id) hello(); paint(); return probe() } } if (c === cwd) { drawCmds(); menuDraw?.() } }
 const failSend = t => { pending = null; paint(); toast(t) }
-let tt; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true }, 5000) }
+let tt; const toast = t => { const n = $('toast'); n.textContent = t; n.hidden = false; onTop(n); clearTimeout(tt); tt = setTimeout(() => { n.hidden = true }, Math.min(9000, 3000 + String(t).length * 45)) }
+// Popovers sit in the browser's top layer, so a message also shows over Settings and other panels. Opened again each time to be the topmost.
+const onTop = n => { try { if (n.matches(':popover-open')) n.hidePopover(); n.showPopover() } catch {} }
+$('toast').onclick = () => { $('toast').hidden = true }
+// News from another chat while Pocket is in front of you: a banner that opens the chat.
+function note(m) {
+  if (m.id === id) return
+  const box = $('notes'), drop = n => { clearTimeout(n.t); n.remove(); if (!box.children.length) try { box.hidePopover() } catch {} }
+  for (const o of [...box.children]) if (o.dataset.id === m.id) drop(o)
+  const x = el('button', { className: 'ic', onclick: () => drop(n) }, icon('M6 6l12 12M18 6L6 18')); x.setAttribute('aria-label', 'Dismiss')
+  const n = el('div', { className: 'nb' + (m.kind === 'ask' ? ' ask' : '') }, el('button', { className: 'nbt', onclick: () => { drop(n); close(); side(false); openChat(m.id) } }, el('b', { textContent: m.title || 'Pocket' }), el('small', { textContent: m.body || '' })), x)
+  n.dataset.id = m.id; box.prepend(n); while (box.children.length > 3) drop(box.lastChild)
+  onTop(box); const wait = () => { clearTimeout(n.t); n.t = setTimeout(() => drop(n), m.kind === 'ask' ? 15000 : 7000) }; wait(); n.onpointerenter = () => clearTimeout(n.t); n.onpointerleave = wait
+}
 
 // ---------- drawing the chat ----------
 const purify = html => DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'svg', 'math', 'audio', 'video'], FORBID_ATTR: ['style', 'id', 'name'] })
@@ -159,6 +188,18 @@ function detail(name, i = {}) {
   return el('pre', { textContent: Object.entries(i).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v, null, 1)}`).join('\n') })
 }
 let quietAdd = false
+// How much of Claude's work a chat shows: replies only, a line for each step, file changes opened, or every step opened.
+const DEPTH = [['replies', 'Replies'], ['steps', 'Steps'], ['edits', 'Edits'], ['all', 'All']]
+const depth = () => store.get('detail', store.get('focus', false) ? 'replies' : 'steps')
+const opens = (d, v = depth()) => v === 'all' || v === 'edits' && !!d.edit
+function setDetail(v) {
+  // What you are reading stays where it is while the steps around it come and go.
+  const box = $('scroll'), top = box.getBoundingClientRect().top + 60, mark = stick ? null : [...$('log').querySelectorAll('.msg,.user')].find(n => n.getBoundingClientRect().bottom > top), was = mark?.getBoundingClientRect().top
+  store.set('detail', v); store.set('focus', v === 'replies'); applyTheme()
+  for (const d of document.querySelectorAll('#log>details,#log>.turn>details')) { const o = opens(d, v); if (o) d.fillIn?.(); d.open = o }
+  if (stick) bottom(); else if (mark) box.scrollTop += (mark.getBoundingClientRect().top - was) / (box.currentCSSZoom || 1)
+  pin()
+}
 function add(items) {
   const log = $('log'), made = []; log.querySelector('.hello')?.remove()
   let turn = log.querySelector(':scope>.turn:last-child')
@@ -172,10 +213,11 @@ function add(items) {
       turn = el('div', { className: 'turn' }); log.append(turn); put(b); if (i.at) put(el('time', { className: 'when', textContent: clock(i.at) })); if (!i.mid) turnAt = i.at || turnAt   // a message sent while Claude works does not restart the clock
     } else if (i.k === 'text') put(reply1(i))
     else if (i.k === 'note') put(el('div', { className: 'note' + (i.err ? ' err' : ''), textContent: i.text }))
-    else if (i.k === 'think') put(el('details', { className: 'think' }, el('summary', {}, el('span', { textContent: i.label || 'Thought' })), el('div', { textContent: i.text })))
+    else if (i.k === 'think') put(el('details', { className: 'think', open: depth() === 'all' }, el('summary', {}, el('span', { textContent: i.label || 'Thought' })), el('div', { textContent: i.text })))
     else if (i.k === 'tool') {
       const [a, b] = label(i.name, i.input), d = el('details', { className: 'run' }, el('summary', {}, el('b', { textContent: a }), el('span', { textContent: b || '' })))
-      d.addEventListener('toggle', () => { if (d.open && !d.filled) { d.filled = 1; d.append(detail(i.name, i.input)); const f = i.input?.file_path || i.input?.notebook_path; if (f) d.append(btn('sec', 'Open file', () => fileSheet(f))); if (d.result) d.append(el('pre', { textContent: d.result })); if (d.agent) d.append(btn('sec', 'Open transcript', () => jobView(d.agent, i.input?.description))) } })
+      d.fillIn = () => { if (!d.filled) { d.filled = 1; d.append(detail(i.name, i.input)); const f = i.input?.file_path || i.input?.notebook_path; if (f) d.append(btn('sec', 'Open file', () => fileSheet(f))); if (d.result) d.append(el('pre', { textContent: d.result })); if (d.agent) d.append(btn('sec', 'Open transcript', () => jobView(d.agent, i.input?.description))) } }
+      d.addEventListener('toggle', () => { if (d.open) d.fillIn() }); d.edit = /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name); if (opens(d)) { d.fillIn(); d.open = true }
       tools.set(i.id, d); put(d)
     } else if (i.k === 'result') {
       const d = tools.get(i.id); if (!d) continue
@@ -467,6 +509,19 @@ function matchVs() {
   model = known(useLast ? l.model : vs.model); effort = useLast ? l.effort : vsEffort(model); fast = vs.fast; think = vs.think
 }
 
+// ---------- stay awake: the screen stays on while Claude works in the open chat ----------
+const canWake = 'wakeLock' in navigator
+let lock = null, locking = false
+async function wake() {
+  if (!canWake || locking) return
+  const want = () => store.get('awake', false) && !!st.busy && !document.hidden
+  if (want() === !!lock) return
+  locking = true
+  try { if (lock) { const l = lock; lock = null; await l.release() } else { const l = await navigator.wakeLock.request('screen'); lock = l; l.addEventListener('release', () => { if (lock === l) lock = null }) } } catch {}
+  locking = false; if (!want() && lock) wake()
+}
+document.addEventListener('visibilitychange', () => wake())
+
 // ---------- notifications ----------
 let pushKey = null, reg = null
 const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
@@ -475,8 +530,11 @@ const pushOn = () => canPush && store.get('pushOn', false) && Notification.permi
 const bell = () => { $('bell').lastElementChild.textContent = pushOn() ? 'On' : 'Off' }
 const swReady = canPush ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { reg = r; clearNotes(); return r }) : Promise.reject(new Error('No push'))
 swReady.catch(() => {})
-if (canPush) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.open && e.data.open !== id) { close(); side(false); openChat(e.data.open) } })
-async function clearNotes() { if (reg && !document.hidden && id) for (const x of await reg.getNotifications({ tag: id })) x.close() }
+if (canPush) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.note) return note(e.data.note); if (e.data?.open && e.data.open !== id) { close(); side(false); openChat(e.data.open) } })
+// Takes away notifications that are dealt with: this chat, and chats read or answered on another device.
+async function clearNotes() { if (reg && !document.hidden) for (const x of await reg.getNotifications()) { const s = list.find(s => s.id === x.tag); if (x.tag === id || s && !s.asks && !s.unread && !s.where) x.close() } }
+const quiet = () => store.get('quiet', false)
+const setQuiet = async v => { try { await LOOK.idb.set('quiet', v); store.set('quiet', v) } catch { toast('This browser could not save that') } redraw() }   // the service worker reads it from the browser's database
 const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
 async function getSub() {
   const r = await swReady, old = await r.pushManager.getSubscription(), key = keyBytes(pushKey)
@@ -498,7 +556,7 @@ async function setPush(on, test) {
 function alerts() {
   if (!canPush) return [card(el('p', { className: 'say', textContent: /iPhone|iPad/.test(navigator.userAgent) ? 'On iPhone, notifications work only from the Home Screen. Tap Share, then Add to Home Screen, and open Pocket from there.' : 'This browser does not support notifications.' }))]
   const on = pushOn(), p = prefs(), set = k => v => { store.set('push', { ...p, [k]: v }); keepPush(); redraw() }
-  return [card(toggle('Notify this device', 'Works while Pocket is closed', on, v => setPush(v, v)), on ? line('Test', 'Sends one notification now', btn('mini', 'Send a test', () => setPush(true, true))) : null),
+  return [card(toggle('Notify this device', 'Works while Pocket is closed', on, v => setPush(v, v)), on ? line('Sound', quiet() ? 'They appear without a sound or vibration' : 'They use the notification sound of the device', segment('Notification sound', [[true, 'Silent'], [false, 'Sound']], quiet, setQuiet)) : null, on ? line('Test', 'Sends one notification now', btn('mini', 'Send a test', () => setPush(true, true))) : null),
     h3('Tell me when'), card(toggle('Claude needs you', 'Permissions, questions and plans', p.ask, set('ask'), !on), toggle('Claude is finished', 'A reply is ready', p.done, set('done'), !on),
       toggle('Chats outside Pocket', 'The same alerts for VS Code and terminal chats', p.other, set('other'), !on))]
 }
@@ -509,8 +567,19 @@ const h3 = t => el('h3', { textContent: t })
 const card = (...k) => el('div', { className: 'card' }, ...k.filter(Boolean))
 const line = (t, d, ...c) => el('div', { className: 'line' }, el('span', { className: 'lbl' }, t, d ? el('small', { textContent: d }) : null), ...c.filter(Boolean))
 function segment(name, options, get, set) {
-  const bs = options.map(([v, t]) => el('button', { textContent: t, onclick: () => { set(v); draw(v) } })), d = el('div', { className: 'segm' }, ...bs); d.style.setProperty('--n', options.length); d.setAttribute('role', 'group'); d.setAttribute('aria-label', name)
-  const draw = (v = get()) => { const i = Math.max(0, options.findIndex(o => o[0] === v)); d.style.setProperty('--i', i); bs.forEach((b, k) => b.setAttribute('aria-pressed', k === i)) }
+  let slid = false, from = null
+  const n = options.length, bs = options.map(([v, t]) => el('button', { textContent: t, onclick: () => { if (slid) { slid = false; return } set(v); draw(v) } })), d = el('div', { className: 'segm' }, ...bs); d.style.setProperty('--n', n); d.setAttribute('role', 'group'); d.setAttribute('aria-label', name)
+  const mark = i => bs.forEach((b, k) => b.setAttribute('aria-pressed', k === i)), at = () => Math.max(0, bs.findIndex(b => b.getAttribute('aria-pressed') === 'true'))
+  const draw = (v = get()) => { const i = Math.max(0, options.findIndex(o => o[0] === v)); d.style.setProperty('--i', i); mark(i) }
+  // The highlight can also be dragged. It follows the finger, clicks at each choice, and counts when you let go.
+  d.addEventListener('pointerdown', e => { if (e.button) return; slid = false; from = { x: e.clientX, i: at(), k: at(), on: false } })
+  d.addEventListener('pointermove', e => {
+    if (!from) return; const dx = e.clientX - from.x
+    if (!from.on) { if (Math.abs(dx) < 7) return; from.on = true; d.setPointerCapture(e.pointerId); d.classList.add('drag') }
+    const p = Math.max(0, Math.min(n - 1, from.i + dx / (d.getBoundingClientRect().width / n))), k = Math.round(p); d.style.setProperty('--i', p); if (k !== from.k) { from.k = k; mark(k); buzz(SNAP) }
+  })
+  const end = ok => { if (!from) return; const f = from; from = null; if (!f.on) return; d.classList.remove('drag'); slid = true; setTimeout(() => { slid = false }, 60); const k = ok ? f.k : f.i; d.style.setProperty('--i', k); mark(k); if (k !== f.i) set(options[k][0]) }
+  d.addEventListener('pointerup', () => end(true)); d.addEventListener('pointercancel', () => end(false)); d.addEventListener('pointerleave', () => { if (!from?.on) from = null })
   draw(); return d
 }
 const flip = (t, d, get, set) => { const b = toggle(t, d, get(), () => { const v = !get(); set(v); b.setAttribute('aria-checked', v) }); return b }
@@ -618,8 +687,10 @@ function bgPage() {
 function layoutPage() {
   const set = (k, v) => { store.set(k, v); applyTheme() }
   return [card(designLine(), line('Header', 'Bar across the top, a floating rounded bar, or a bar with curved lower corners', segment('Header', [['bar', 'Bar'], ['float', 'Floating'], ['curve', 'Curved']], () => store.get('header', 'bar'), v => look('header', v)))), h3('Files'), card(line('Position', '', segment('Where files open', [['left', 'Left'], ['right', 'Right'], ['popup', 'Popup']], filesPos, v => { const was = filesOn; if (was) showFiles(false); store.set('filesPos', v); document.body.dataset.files = v; if (was && v !== 'popup') openFiles() })), flip('Hidden files', 'Names that start with a dot', () => store.get('hidden', false), v => { store.set('hidden', v); if (filesOn) filesSheet(filesAt) })),
-    h3('Screen'), card(flip('Full screen', matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement ? 'The installed app is already full screen, so this does nothing here' : 'Hides the notification bar from your first tap after Pocket opens. Adding a photo brings the bar back. For full screen with no notice, remove Pocket from the home screen and install it again', () => store.get('full', false), v => { store.set('full', v); v ? goFull() : document.fullscreenElement && document.exitFullscreen().catch(() => {}) }), flip('Compact', 'Smaller text and tighter edges, so more fits on the screen', () => store.get('compact', true), v => set('compact', v)), flip('Top bar in the camera row', 'In the installed app (full screen), the top bar sits level with the front camera', () => store.get('camrow', true), v => set('camrow', v))),
-    h3('Chat'), card(flip('Hide the chat list', 'On a laptop. Ctrl+B does the same', () => store.get('slim', false), v => set('slim', v)), flip('Always centre the message bar', 'Keeps it in the middle of the screen when sidebars are open', () => store.get('centre', false), v => set('centre', v)), flip('Keep the prompt in view', 'The prompt being answered stays at the top while you scroll', () => store.get('pinPrompt', false), v => { set('pinPrompt', v); pin() }), flip('Focus view', 'Hide thinking and tool steps', () => store.get('focus', false), v => set('focus', v)),
+    h3('Screen'), card(canWake ? flip('Stay awake', 'The screen stays on while Claude works in the open chat', () => store.get('awake', false), v => { store.set('awake', v); wake() }) : null, flip('Full screen', matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement ? 'The installed app is already full screen, so this does nothing here' : 'Hides the notification bar from your first tap after Pocket opens. Adding a photo brings the bar back. For full screen with no notice, remove Pocket from the home screen and install it again', () => store.get('full', false), v => { store.set('full', v); v ? goFull() : document.fullscreenElement && document.exitFullscreen().catch(() => {}) }), flip('Compact', 'Smaller text and tighter edges, so more fits on the screen', () => store.get('compact', true), v => set('compact', v)), flip('Top bar in the camera row', 'In the installed app (full screen), the top bar sits level with the front camera', () => store.get('camrow', true), v => set('camrow', v))),
+    canBuzz ? h3('Haptics') : null, canBuzz ? card(flip('Haptic feedback', 'Small vibrations when you tap, slide, and when Claude finishes', () => store.get('haptics', false), v => { store.set('haptics', v); buzz([18, 60, 18]) }),
+      line('Strength', 'If you feel nothing, turn off Do Not Disturb and turn on touch feedback in the phone’s settings', segment('Haptic strength', [['l', 'Light'], ['m', 'Medium'], ['s', 'Strong']], () => store.get('force', 'm'), v => { store.set('force', v); buzz([18, 60, 18]) }))) : null,
+    h3('Chat'), card(flip('Hide the chat list', 'On a laptop. Ctrl+B does the same', () => store.get('slim', false), v => set('slim', v)), flip('Always centre the message bar', 'Keeps it in the middle of the screen when sidebars are open', () => store.get('centre', false), v => set('centre', v)), flip('Keep the prompt in view', 'The prompt being answered stays at the top while you scroll', () => store.get('pinPrompt', false), v => { set('pinPrompt', v); pin() }), line('Detail', 'How much of Claude’s work you see: replies only, a line for each step, file changes opened, or everything opened', segment('Detail', DEPTH, depth, setDetail)),
       line('Animations', '', segment('Animations', [['auto', 'System'], ['on', 'On'], ['off', 'Off']], () => store.get('motion', 'auto'), v => set('motion', v)))),
     h3('Model'), card(flip('Match VS Code', 'New chats start with the model and effort set in VS Code. Opened chats keep the one they used last', matching, v => { store.set('follow', v); if (v) { picked = false; matchVs() } else if (!st.live) { store.set('model', model); store.set('effort', effort); store.set('fast', fast); store.set('think', think) } paint() }))]
 }
@@ -725,6 +796,7 @@ $('send').onclick = () => {
   if (!$('cmds').hidden) flow(() => { $('cmds').hidden = true })
   if (panel === 'bar') close()
   if (switchModel(text)) return
+  if (/^\/export(\s|$)/.test(text) && !pics.length) { if (!id) return toast('Nothing to export yet'); T.value = ''; grow(); store.set('draft.' + id, ''); paint(); return exportChat() }   // Claude Code offers it only in its own interface
   go({ t: 'send', id, cwd, text, mode, model, effort, fast, think, images: pics.map(({ type, data }) => ({ type, data })) })
 }
 $('stop').onclick = () => tx({ t: 'stop', id })
@@ -774,8 +846,8 @@ async function addAny(fs) {
     if (f.size > UP_MAX) { toast(`${f.name} is larger than 200 MB`); continue }
     const chip = { name: f.name, path: null }
     try {
-      toast(`Uploading ${f.name}…`); chip.path = await sendFile(f); files.push(chip); $('toast').hidden = true
-    } catch (e) { toast(e.message) }
+      chip.path = await sendFile(f); files.push(chip)
+    } catch (e) { toast(e.message); if (e.stopped) break }
   }
   drawPics(); paint()
 }
@@ -875,8 +947,17 @@ let upIn
 // The file goes as a plain PUT, not through the websocket: the browser streams it from disk and the server writes it as it comes.
 const UP_MAX = 200 * 2 ** 20
 async function sendFile(f, dir) {
-  const r = await fetch(await req('upTicket', { dir, name: f.name, size: f.size }), { method: 'PUT', body: f }), t = await r.text()
-  if (!r.ok) throw new Error(t || `Could not upload ${f.name}`); return t
+  const url = await req('upTicket', { dir, name: f.name, size: f.size }), box = $('upbar'), fill = box.querySelector('i'), x = new XMLHttpRequest()   // fetch cannot tell how far an upload is
+  box.querySelector('span').textContent = f.name; box.querySelector('small').textContent = '0%'; fill.style.width = 0; box.hidden = false; onTop(box)
+  try {
+    return await new Promise((ok, no) => {
+      box.querySelector('button').onclick = () => x.abort()
+      x.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.floor(100 * e.loaded / e.total) + '%'; fill.style.width = p; box.querySelector('small').textContent = p } }
+      x.onload = () => x.status === 200 ? ok(x.responseText) : no(new Error(x.responseText.length < 200 && x.responseText || `Could not upload ${f.name} (${x.status})`))
+      x.onerror = () => no(new Error(`Could not upload ${f.name}. The connection was lost`)); x.onabort = () => no(Object.assign(new Error('Upload stopped'), { stopped: true }))
+      x.open('PUT', url); x.send(f)
+    })
+  } finally { box.hidden = true }
 }
 function uploadTo(dir, after) {
   if (!upIn) { upIn = el('input', { type: 'file', multiple: true, hidden: true }); document.body.append(upIn) }
@@ -885,9 +966,8 @@ function uploadTo(dir, after) {
     for (const f of fs) {
       if (f.size > UP_MAX) { toast(`${f.name} is larger than 200 MB`); continue }
       try {
-        toast(`Uploading ${f.name}…`)
         await sendFile(f, dir); n++
-      } catch (e) { toast(e.message) }
+      } catch (e) { toast(e.message); if (e.stopped) break }
     }
     if (n) { toast(`Uploaded ${n} file${n > 1 ? 's' : ''} to ${base(dir)}`); openDirs.add(dir); after() }
   }
@@ -1230,7 +1310,11 @@ function paintWork() {
   $('work').querySelector('em').textContent = (where && !st.live ? `Working in ${where}` : partial?.k === 'think' ? 'Thinking' : 'Working') + took + step
 }
 setInterval(() => { if (!$('work').hidden) paintWork() }, 1000)   // the clock in the working line
+// Claude finished in the chat you are looking at: two short ticks.
+let beat = []
+function pulse() { const [i, b] = beat; beat = [id, !!st.busy]; if (b && !st.busy && i === id && !document.hidden) buzz([12, 80, 24]) }
 function paint() {
+  queueMicrotask(() => { wake(); pulse() })
   loadTokens(); queueMicrotask(tokChip)
   queueMicrotask(suggest); queueMicrotask(ctxChip)   // after this script has finished loading
   const has = T.value.trim() || pics.length || files.length

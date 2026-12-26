@@ -38,7 +38,7 @@ async function deliver(s, msg) {
 }
 export const test = endpoint => {
   const s = db.subs.find(s => s.sub.endpoint === endpoint); if (!s) throw new Error('Notifications are not set up on this device')
-  return deliver(s, { title: 'Pocket', body: 'Notifications work.', tag: 'test' })
+  return deliver(s, { title: 'Pocket', body: 'Notifications work on this device.', tag: 'test', at: Date.now() })
 }
 // every kind listed must be switched on for that device
 export const notify = (kinds, msg) => Promise.allSettled(db.subs.filter(s => kinds.every(k => s.prefs[k])).map(s => deliver(s, msg)))

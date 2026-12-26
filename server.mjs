@@ -38,6 +38,7 @@ const FILES = {
   '/hljs.js': [nm('@highlightjs/cdn-assets/es/highlight.min.js'), 'text/javascript; charset=utf-8'],
   '/sw.js': [path.join(HERE, 'public/sw.js'), 'text/javascript; charset=utf-8'],
   '/manifest.json': [path.join(HERE, 'public/manifest.json'), 'application/manifest+json'],
+  '/badge.png': [path.join(HERE, 'public/badge.png'), 'image/png'],
   '/icon.png': [path.join(HERE, 'public/icon.png'), 'image/png'],
   '/marked.js': [nm('marked/lib/marked.esm.js'), 'text/javascript; charset=utf-8'],
   '/purify.js': [nm('dompurify/dist/purify.es.mjs'), 'text/javascript; charset=utf-8'],
@@ -217,6 +218,11 @@ function probe(cwd) {
 
 // ---------- notifications ----------
 const watching = id => [...clients].some(c => c.watch === id && c.visible)
+// A window can be in view with nobody at it, so notifications also ask for the focus and recent input.
+const attended = id => [...clients].some(c => c.watch === id && c.visible && c.here)
+// A reply as one plain line: no code, tables, pictures or Markdown signs.
+const plain = s => String(s || '').slice(0, 4000).replace(/```[\s\S]*?(```|$)/g, ' ').replace(/^\s*\|.*$/gm, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '').replace(/(\*\*|__|~~|`)/g, '').replace(/\s+/g, ' ').trim()
 // Box health: a push when the disk passes 80% or memory 90%, at most once in 6 hours for each, again only after it drops.
 const health = { disk: 0, mem: 0 }
 setInterval(() => {
@@ -232,9 +238,9 @@ setInterval(() => {
 }, 5 * 60e3).unref()
 
 async function notify(kinds, id, body, fallback) {
-  if (!kinds.every(push.wants) || watching(id)) return
+  if (!kinds.every(push.wants) || attended(id)) return
   const info = await getSessionInfo(id).catch(() => null)
-  await push.notify(kinds, { id, title: cut(info?.customTitle || info?.summary || fallback || 'Claude Code', 80), body: cut(body, 180) })
+  await push.notify(kinds, { id, kind: kinds.includes('ask') ? 'ask' : 'done', at: Date.now(), title: cut(info?.customTitle || info?.summary || fallback || 'Claude Code', 80), body: cut(body, 180) })
 }
 const askText = (name, i) => name === 'AskUserQuestion' ? i.questions?.[0]?.question || 'Claude has a question' : name === 'ExitPlanMode' ? 'The plan is ready for you to review'
   : name === 'Bash' ? `Asks to run a command${i.description ? ': ' + i.description : ''}` : `Asks to use ${name.replace(/^mcp__/, '').replaceAll('__', ': ')}${i.file_path ? ' on ' + path.basename(i.file_path) : ''}`
@@ -399,7 +405,7 @@ class Live {
           this.setBusy(this.inbox.length > 0)
           if (!watching(this.id)) { saved.unread[this.id] = 1; save() }
           this.readContext()
-          if (!quiet) notify(['done'], this.id, m.is_error ? 'Stopped with an error' : last?.k === 'text' ? last.text.replace(/[#*`_>|]/g, '').replace(/\s+/g, ' ').trim() : 'Finished', this.firstText()).catch(() => {})
+          if (!quiet) notify(['done'], this.id, m.is_error ? 'Stopped with an error' : (last?.k === 'text' && plain(last.text)) || 'Finished', this.firstText()).catch(() => {})
         } else if (m.type === 'rate_limit_event') {
           const r = m.rate_limit_info, key = r.status + r.rateLimitType
           if (r.status !== 'allowed' && this.limitKey !== key) { this.limitKey = key; this.add([{ k: 'note', err: r.status === 'rejected', text: `${r.status === 'rejected' ? 'Usage limit reached' : `Close to your usage limit${r.utilization ? ` (${Math.round(r.utilization * (r.utilization <= 1 ? 100 : 1))}%)` : ''}`}${r.resetsAt ? `. Resets ${new Date(r.resetsAt * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` }]) }
@@ -509,7 +515,7 @@ const api = {
   },
   async oops(c, m) { console.warn('page error:', String(m.text).slice(0, 600)) },
   async list(c) { c.tx({ t: 'version', v: VERSION }); c.tx({ t: 'list', list: await sessionList() }); if (models) c.tx({ t: 'models', models }); c.tx({ t: 'vscode', vscode, at: vscodeAt }); c.tx({ t: 'key', key: push.publicKey }) },
-  async vis(c, m) { c.visible = !!m.on },
+  async vis(c, m) { c.visible = !!m.on; c.here = m.here !== false },
   async subscribe(c, m) { push.subscribe(m.sub, m.prefs); if (m.test) await push.test(m.sub.endpoint); c.tx({ t: 'subscribed', test: !!m.test }) },
   async unsubscribe(c, m) { push.unsubscribe(String(m.endpoint)) },
   async open(c, m) { if (!UUID.test(m.id)) throw new Error('Bad chat id'); c.watch = m.id; c.stamp = null; c.jobs = null; if (saved.unread[m.id]) { delete saved.unread[m.id]; save(); pushList() } await snapshot(c, m.id, Math.min(m.limit || 150, 5000)) },

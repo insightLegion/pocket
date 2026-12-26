@@ -5,7 +5,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 
 import { cost } from './items.mjs'   // the same prices as the $ chip
-const RATES = 2   // raise when items.mjs prices change, so old numbers are worked out again
+const RATES = 3   // raise when items.mjs prices change, so old numbers are worked out again
 const day = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 function scan(config, cacheFile) {

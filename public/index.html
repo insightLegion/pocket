@@ -62,7 +62,9 @@
 <dialog id="termd" aria-label="Terminal"><div class="th"><b>Terminal</b><button id="termtab" class="sec">Open in a tab</button><button id="termx" class="ic" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><iframe id="termf" title="Terminal"></iframe><p id="termno" hidden>The terminal page does not allow being shown inside Pocket. Use Open in a tab.</p></dialog>
 <dialog id="sheet"><div id="sheetin"></div></dialog>
 <dialog id="set" aria-label="Settings"><div id="setin"></div></dialog>
-<div id="toast" role="alert" hidden></div>
+<div id="upbar" role="status" popover="manual" hidden><span></span><small></small><button aria-label="Stop the upload"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><u><i></i></u></div>
+<div id="toast" role="alert" popover="manual" hidden></div>
+<div id="notes" role="status" popover="manual"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

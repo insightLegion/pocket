@@ -57,9 +57,9 @@ export function rawItems(m) {
 export const ctxUsed = u => u ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0) : 0
 
 // API list prices, $ per million tokens: [input, output, cache read]. Cache writes cost 1.25x input (5 min) or 2x (1 hour).
-// Checked 22 Dec 2026 against the Claude API pricing table. shortcut: update when prices change; unknown models count as Opus 5.5.
-const PRICES = [[/fable-5-2|mythos-5-2/, 8, 40, 0.2], [/fable-5-1|mythos-5-1/, 10, 50, 0.25], [/fable-5|mythos-5/, 10, 50, 1], [/opus-5-5/, 4, 20, 0.2],
-  [/opus-(5|4-[5-8])/, 5, 25, 0.5], [/sonnet-5-5/, 2, 10, 0.1], [/sonnet-5/, 2, 10, 0.2], [/sonnet-4/, 3, 15, 0.3], [/haiku-5-5/, 0.1, 0.5, 0.01], [/haiku-4/, 1, 5, 0.1]]
+// Checked 26 Dec 2026 against the Claude API pricing table. shortcut: update when prices change; unknown models count as Opus 5.6.
+const PRICES = [[/fable-5-2|mythos-5-2/, 8, 40, 0.2], [/fable-5-1|mythos-5-1/, 10, 50, 0.25], [/fable-5|mythos-5/, 10, 50, 1], [/opus-5-[56]/, 4, 20, 0.2],
+  [/opus-(5|4-[5-8])/, 5, 25, 0.5], [/sonnet-5-[56]/, 2, 10, 0.1], [/sonnet-5/, 2, 10, 0.2], [/sonnet-4/, 3, 15, 0.3], [/haiku-5-5/, 0.1, 0.5, 0.01], [/haiku-4/, 1, 5, 0.1]]
 export function cost(model, u) {
   const [, i, o, r] = PRICES.find(p => p[0].test(model || '')) || PRICES[3], w = u.cache_creation
   const h1 = w ? w.ephemeral_1h_input_tokens || 0 : 0, m5 = w ? w.ephemeral_5m_input_tokens || 0 : u.cache_creation_input_tokens || 0

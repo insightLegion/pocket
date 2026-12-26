@@ -70,6 +70,9 @@ test('stats count each reply once, per day', async () => {
 test('cost uses the model price, the cache write lifetime and fast mode', () => {
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`)
   near(cost('claude-opus-5-5', { input_tokens: 1e6, output_tokens: 1e6 }), 24)
+  near(cost('claude-opus-5-6', { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6 }), 24.2)
+  near(cost('claude-sonnet-5-6', { cache_read_input_tokens: 1e6 }), 0.1)
+  near(cost('claude-opus-5', { input_tokens: 1e6 }), 5)
   near(cost('claude-sonnet-5-5', { cache_read_input_tokens: 1e6, cache_creation: { ephemeral_1h_input_tokens: 1e6, ephemeral_5m_input_tokens: 0 } }), 0.1 + 4)
   near(cost('claude-haiku-4-5-20251001', { cache_creation_input_tokens: 1e6 }), 1.25)
   near(cost('claude-opus-5-5', { output_tokens: 1e6, speed: 'fast' }), 40)
